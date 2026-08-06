@@ -3,3 +3,6 @@ data/frh01/
 __pycache__/
 .ipynb_checkpoints/
 *.sys
+data/2017/
+data/*.csv
+*.csv
