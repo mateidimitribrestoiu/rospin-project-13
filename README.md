@@ -4,6 +4,7 @@ This repository contains the source code for Project 13, focused on crop type cl
 The project is modularly structured to support both classic Machine Learning experiments and Deep Learning architectures.
 
 Project Structure:
+
 data/: The core data pipeline. Contains dataset_loader.py for downloading, processing, and formatting Sentinel-2 data. (Local raw data is ignored via .gitignore).
 
 models/: Model architectures. This is where classical Machine Learning models (e.g., Random Forest, XGBoost) and Deep Learning models (e.g., TempCNN, LSTM) will be implemented.
