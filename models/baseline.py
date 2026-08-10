@@ -9,27 +9,35 @@ from data.dataset_loader import get_breizhcrops_dataloaders, get_numpy_data_from
 
 
 def load_and_prepare_data():
-    # TODO: Foloseste get_breizhcrops_dataloaders din dataset_loader.py
-    # TODO: Transforma in NumPy cu get_numpy_data_from_loader
-    # TODO: Returneaza X_train, y_train, X_val, y_val
-    pass
+    train_loader, val_loader = get_breizhcrops_dataloaders(batch_size=128)
+    X_train, y_train = get_numpy_data_from_loader(train_loader, max_batches=None)
+    X_val, y_val = get_numpy_data_from_loader(val_loader, max_batches=None)
+
+    return X_train, y_train, X_val, y_val 
 
 def train_model(X_train, y_train):
-    # TODO: Initializeaza RandomForestClassifier
-    # TODO: Antreneaza modelul cu fit(X_train, y_train)
-    # TODO: Returneaza modelul antrenat
-    pass
+    model = RandomForestClassifier(n_estimators=100,
+                                   random_state=42,
+                                   n_jobs=-1)
+    model.fit(X_train, y_train)
+    return model
 
-def save_model(model, filepath):
-    # TODO: Salveaza modelul ca fisier .pkl
-    pass
+def save_model(model, filepath="models/rf_baseline.pkl"):
+    with open(filepath, 'wb') as file:
+        pickle.dump(model, file)
 
 def main():
-    # TODO: 1. Apeleaza load_and_prepare_data()
-    # TODO: 2. Apeleaza train_model()
-    # TODO: 3. Fa o predictie simpla pentru validare (accuracy_score)
-    # TODO: 4. Apeleaza save_model()
-    pass
+    print("Incepem antrenarea...")
+    X_train, y_train, X_val, y_val = load_and_prepare_data()
+    
+    model_antrenat = train_model(X_train, y_train)
+    
+    predictii = model_antrenat.predict(X_val)
+    acuratete = accuracy_score(y_val, predictii)
+    print(f"Acuratetea modelului este: {acuratete * 100}%")
+    
+    save_model(model_antrenat)
+    print("Modelul a fost salvat cu succes!")
 
 if __name__ == "__main__":
     main()
