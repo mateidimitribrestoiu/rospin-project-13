@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from tqdm import tqdm
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from data.dataset_loader import (  # noqa: E402
     NUM_BANDS,
     get_regional_dataloaders,
+    make_dataset_dataloader,
     valid_timestep_mask,
 )
 from model import CropClassifier  # noqa: E402
@@ -67,6 +69,77 @@ def run_epoch(
     return total_loss / total, correct / total
 
 
+def preload_dataset(loader, max_seq_len, device, description):
+    """Materialize a dataset once as contiguous tensors on the target device."""
+    sample_count = len(loader.dataset)
+    x_all = torch.empty(
+        (sample_count, max_seq_len, NUM_BANDS), dtype=torch.float32, device=device
+    )
+    y_all = torch.empty(sample_count, dtype=torch.long, device=device)
+    offset = 0
+    for x_batch, y_batch, _ in tqdm(loader, desc=description, unit="batch"):
+        if x_batch.size(1) < max_seq_len:
+            x_batch = F.pad(x_batch, (0, 0, 0, max_seq_len - x_batch.size(1)))
+        end = offset + x_batch.size(0)
+        x_all[offset:end].copy_(x_batch, non_blocking=True)
+        y_all[offset:end].copy_(y_batch, non_blocking=True)
+        offset = end
+    torch.cuda.synchronize() if device.type == "cuda" else None
+    return x_all, y_all
+
+
+def run_preloaded_epoch(
+    model,
+    tensors,
+    batch_size,
+    criterion,
+    device,
+    optimizer=None,
+    scaler=None,
+    description="",
+):
+    training = optimizer is not None
+    model.train(training)
+    x_all, y_all = tensors
+    order = (
+        torch.randperm(len(y_all), device=device)
+        if training
+        else torch.arange(len(y_all), device=device)
+    )
+    total_loss = correct = total = 0.0
+    starts = range(0, len(y_all), batch_size)
+    context = torch.enable_grad() if training else torch.no_grad()
+    with context:
+        progress = tqdm(starts, desc=description, unit="batch")
+        for start in progress:
+            indices = order[start : start + batch_size]
+            x_batch = x_all[indices]
+            y_batch = y_all[indices]
+            mask = valid_timestep_mask(x_batch).float()
+            if training:
+                optimizer.zero_grad(set_to_none=True)
+            use_amp = scaler is not None and scaler.is_enabled()
+            with torch.autocast(
+                device_type=device.type, dtype=torch.float16, enabled=use_amp
+            ):
+                logits = model(x_batch, mask)
+                loss = criterion(logits, y_batch)
+            if training:
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+                scaler.step(optimizer)
+                scaler.update()
+            current = x_batch.size(0)
+            total_loss += loss.item() * current
+            correct += logits.argmax(dim=-1).eq(y_batch).sum().item()
+            total += current
+            progress.set_postfix(
+                loss=f"{total_loss / total:.4f}", acc=f"{correct / total:.4f}"
+            )
+    return total_loss / total, correct / total
+
+
 def class_weights(dataset):
     labels = dataset.index["classid"].to_numpy(dtype=int)
     counts = np.bincount(labels, minlength=dataset.nclasses)
@@ -87,6 +160,11 @@ def parse_args():
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--prefetch-factor", type=int, default=2)
     parser.add_argument("--amp", action="store_true")
+    parser.add_argument(
+        "--preload-device",
+        action="store_true",
+        help="Load the complete train/validation split into device memory once.",
+    )
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--n-embed", type=int, default=64)
     parser.add_argument("--num-heads", type=int, default=4)
@@ -138,6 +216,7 @@ def main():
         "random_seed": 42,
         "batch_size": args.batch_size,
         "amp": args.amp,
+        "preload_device": args.preload_device,
     }
     model = CropClassifier(**config).to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights(train_loader.dataset).to(device))
@@ -173,13 +252,43 @@ def main():
         f"Training parcels: {len(train_loader.dataset):,}; "
         f"validation parcels: {len(val_loader.dataset):,}; max length: {max_seq_len}"
     )
+    preloaded = None
+    if args.preload_device:
+        if device.type != "cuda":
+            raise ValueError("--preload-device requires a CUDA device.")
+        preload_train_loader = make_dataset_dataloader(
+            train_loader.dataset,
+            batch_size=args.batch_size,
+            shuffle=False,
+            num_workers=0,
+            pin_memory=True,
+        )
+        train_tensors = preload_dataset(
+            preload_train_loader, max_seq_len, device, "Preloading train"
+        )
+        val_tensors = preload_dataset(
+            val_loader, max_seq_len, device, "Preloading validation"
+        )
+        preloaded = train_tensors, val_tensors
+        allocated = torch.cuda.memory_allocated() / 1024**3
+        print(f"Preloaded datasets on GPU; allocated memory: {allocated:.2f} GiB")
     for epoch in range(start_epoch, args.epochs + 1):
-        train_loss, train_accuracy = run_epoch(
-            model, train_loader, criterion, device, optimizer, scaler, f"Epoch {epoch} train"
-        )
-        val_loss, val_accuracy = run_epoch(
-            model, val_loader, criterion, device, scaler=scaler, description=f"Epoch {epoch} val"
-        )
+        if preloaded is None:
+            train_loss, train_accuracy = run_epoch(
+                model, train_loader, criterion, device, optimizer, scaler, f"Epoch {epoch} train"
+            )
+            val_loss, val_accuracy = run_epoch(
+                model, val_loader, criterion, device, scaler=scaler, description=f"Epoch {epoch} val"
+            )
+        else:
+            train_loss, train_accuracy = run_preloaded_epoch(
+                model, preloaded[0], args.batch_size, criterion, device,
+                optimizer, scaler, f"Epoch {epoch} train"
+            )
+            val_loss, val_accuracy = run_preloaded_epoch(
+                model, preloaded[1], args.batch_size, criterion, device,
+                scaler=scaler, description=f"Epoch {epoch} val"
+            )
         scheduler.step()
         row = {
             "epoch": epoch,
