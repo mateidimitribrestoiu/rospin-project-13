@@ -29,7 +29,9 @@ python models\deep-learning\train_lstm.py --data-root .\data --train-regions frh
 
 For Colab GPU training, open `notebooks/colab_gpu_training.ipynb`, select a GPU
 runtime, and set its Google Drive data/checkpoint paths. Its development runs
-are restart-safe and can resume after a Colab disconnect.
+are restart-safe and can resume after a Colab disconnect. Because the repository
+is private, add a read-only fine-grained token as `GITHUB_TOKEN` in Colab's
+Secrets panel and enable notebook access before running the setup cell.
 
 During development, the project trains on `frh01` + `frh02` and uses `frh03`
 for validation/model selection. The final frozen models will be refit on
