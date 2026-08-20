@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Callable
 
 import numpy as np
+import pandas as pd
 import torch
 from breizhcrops import BreizhCrops
-from torch.utils.data import DataLoader
+from torch.utils.data import ConcatDataset, DataLoader
 
 
 REGIONS = {"train": "frh01", "val": "frh02", "test": "frh03"}
@@ -50,14 +52,36 @@ def make_dataset(
     )
 
 
-def make_dataloader(
-    region: str,
+def make_multi_region_dataset(
+    regions: Sequence[str],
     root: str = "./data",
+    transform: Callable[[np.ndarray], torch.Tensor] = full_sequence_transform,
+):
+    """Combine regional datasets while preserving BreizhCrops metadata."""
+    if not regions:
+        raise ValueError("At least one region is required.")
+    datasets = [make_dataset(region, root, transform) for region in regions]
+    if len(datasets) == 1:
+        return datasets[0]
+    nclasses = {dataset.nclasses for dataset in datasets}
+    if len(nclasses) != 1:
+        raise ValueError(f"Regional class counts do not match: {nclasses}")
+    combined = ConcatDataset(datasets)
+    combined.nclasses = datasets[0].nclasses
+    combined.maxseqlength = max(dataset.maxseqlength for dataset in datasets)
+    combined.index = pd.concat(
+        [dataset.index for dataset in datasets], ignore_index=True
+    )
+    combined.regions = list(regions)
+    return combined
+
+
+def make_dataset_dataloader(
+    dataset,
     batch_size: int = 64,
     shuffle: bool = False,
     num_workers: int = 0,
 ) -> DataLoader:
-    dataset = make_dataset(region=region, root=root)
     generator = torch.Generator().manual_seed(42)
     return DataLoader(
         dataset,
@@ -67,6 +91,52 @@ def make_dataloader(
         num_workers=num_workers,
         generator=generator,
     )
+
+
+def make_dataloader(
+    region: str,
+    root: str = "./data",
+    batch_size: int = 64,
+    shuffle: bool = False,
+    num_workers: int = 0,
+) -> DataLoader:
+    dataset = make_dataset(region=region, root=root)
+    return make_dataset_dataloader(dataset, batch_size, shuffle, num_workers)
+
+
+def make_multi_region_dataloader(
+    regions: Sequence[str],
+    root: str = "./data",
+    batch_size: int = 64,
+    shuffle: bool = False,
+    num_workers: int = 0,
+) -> DataLoader:
+    dataset = make_multi_region_dataset(regions, root=root)
+    return make_dataset_dataloader(dataset, batch_size, shuffle, num_workers)
+
+
+def get_regional_dataloaders(
+    train_regions: Sequence[str],
+    val_region: str,
+    root: str = "./data",
+    batch_size: int = 32,
+    num_workers: int = 0,
+):
+    train_loader = make_multi_region_dataloader(
+        train_regions,
+        root=root,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+    )
+    val_loader = make_dataloader(
+        val_region,
+        root=root,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+    )
+    return train_loader, val_loader
 
 
 def get_breizhcrops_dataloaders(
@@ -86,11 +156,14 @@ def get_breizhcrops_dataloaders(
 
 
 def get_evaluation_dataloader(
-    root: str = "./data", batch_size: int = 64, num_workers: int = 0
+    root: str = "./data",
+    batch_size: int = 64,
+    num_workers: int = 0,
+    region: str = REGIONS["test"],
 ) -> DataLoader:
-    """Return the held-out frh03 loader used only for final evaluation."""
+    """Return a deterministic loader for a held-out evaluation region."""
     return make_dataloader(
-        REGIONS["test"], root, batch_size, shuffle=False, num_workers=num_workers
+        region, root, batch_size, shuffle=False, num_workers=num_workers
     )
 
 

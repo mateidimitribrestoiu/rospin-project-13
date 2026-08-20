@@ -37,11 +37,12 @@ from data.dataset_loader import (  # noqa: E402
     temporal_mean_features,
     valid_timestep_mask,
 )
-from model import CropClassifier  # noqa: E402
+from model import CropClassifier, LSTMClassifier  # noqa: E402
 
 
 DEFAULT_RF_MODEL = PROJECT_ROOT / "models" / "rf_baseline.pkl"
 DEFAULT_TRANSFORMER_MODEL = DEEP_LEARNING_ROOT / "checkpoints" / "model_best.pt"
+DEFAULT_LSTM_MODEL = DEEP_LEARNING_ROOT / "checkpoints" / "lstm_best.pt"
 
 
 def parse_args():
@@ -49,11 +50,15 @@ def parse_args():
         description="Evaluate trained crop classifiers on held-out frh03 parcels."
     )
     parser.add_argument(
-        "--model", choices=("baseline", "transformer", "both"), default="both"
+        "--model",
+        choices=("baseline", "transformer", "lstm", "both", "all"),
+        default="both",
     )
     parser.add_argument("--data-root", default=str(PROJECT_ROOT / "data"))
+    parser.add_argument("--test-region", default=REGIONS["test"])
     parser.add_argument("--baseline-model", default=str(DEFAULT_RF_MODEL))
     parser.add_argument("--transformer-model", default=str(DEFAULT_TRANSFORMER_MODEL))
+    parser.add_argument("--lstm-model", default=str(DEFAULT_LSTM_MODEL))
     parser.add_argument("--output-dir", default=str(PROJECT_ROOT / "results"))
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--num-workers", type=int, default=0)
@@ -87,16 +92,29 @@ def load_baseline(path: str | Path):
     return artifact, {}
 
 
-def load_transformer(path: str | Path, device: torch.device):
+def load_sequence_model(path: str | Path, device: torch.device):
     checkpoint = torch.load(path, map_location=device)
     required = {"model_state", "config"}
     missing = required.difference(checkpoint)
     if missing:
         raise ValueError(f"Transformer checkpoint is missing: {sorted(missing)}")
-    model = CropClassifier(**checkpoint["config"])
+    metadata = checkpoint.get("metadata", {})
+    model_type = metadata.get("model_type", "transformer")
+    model_classes = {"transformer": CropClassifier, "lstm": LSTMClassifier}
+    if model_type not in model_classes:
+        raise ValueError(f"Unsupported sequence model type: {model_type}")
+    model = model_classes[model_type](**checkpoint["config"])
     model.load_state_dict(checkpoint["model_state"])
     model.to(device).eval()
-    return model, checkpoint.get("metadata", {}), checkpoint["config"]
+    return model, metadata, checkpoint["config"]
+
+
+def load_transformer(path: str | Path, device: torch.device):
+    """Backward-compatible loader used by the early-season evaluator."""
+    model, metadata, config = load_sequence_model(path, device)
+    if metadata.get("model_type", "transformer") != "transformer":
+        raise ValueError(f"Expected a Transformer checkpoint at {path}")
+    return model, metadata, config
 
 
 def get_class_names(dataset) -> list[str]:
@@ -112,13 +130,13 @@ def get_class_names(dataset) -> list[str]:
     return mapping["classname"].astype(str).tolist()
 
 
-def predict_all(loader, baseline, transformer, device, max_batches=None):
+def predict_all(loader, baseline, sequence_models, device, max_batches=None):
     labels, parcel_ids = [], []
     predictions = {}
     if baseline is not None:
         predictions["baseline"] = []
-    if transformer is not None:
-        predictions["transformer"] = []
+    for model_name in sequence_models:
+        predictions[model_name] = []
 
     with torch.inference_mode():
         progress = tqdm(loader, desc="Held-out evaluation", unit="batch")
@@ -130,13 +148,14 @@ def predict_all(loader, baseline, transformer, device, max_batches=None):
             if baseline is not None:
                 features = temporal_mean_features(x_batch).numpy()
                 predictions["baseline"].append(baseline.predict(features))
-            if transformer is not None:
+            if sequence_models:
                 x_device = x_batch.to(device)
                 mask = valid_timestep_mask(x_device).float()
-                logits = transformer(x_device, mask)
-                predictions["transformer"].append(
-                    logits.argmax(dim=-1).cpu().numpy()
-                )
+                for model_name, model in sequence_models.items():
+                    logits = model(x_device, mask)
+                    predictions[model_name].append(
+                        logits.argmax(dim=-1).cpu().numpy()
+                    )
 
     if not labels:
         raise ValueError("Evaluation produced no batches.")
@@ -295,9 +314,11 @@ def save_model_results(
 def main():
     args = parse_args()
     device = resolve_device(args.device)
-    use_baseline = args.model in ("baseline", "both")
-    use_transformer = args.model in ("transformer", "both")
-    baseline = transformer = None
+    use_baseline = args.model in ("baseline", "both", "all")
+    use_transformer = args.model in ("transformer", "both", "all")
+    use_lstm = args.model in ("lstm", "all")
+    baseline = None
+    sequence_models = {}
     model_metadata = {}
 
     if use_baseline:
@@ -308,22 +329,31 @@ def main():
         transformer, metadata, config = load_transformer(
             args.transformer_model, device
         )
+        sequence_models["transformer"] = transformer
         model_metadata["transformer"] = {**metadata, "config": config}
+    if use_lstm:
+        print(f"Loading LSTM from {args.lstm_model} on {device}")
+        lstm, metadata, config = load_sequence_model(args.lstm_model, device)
+        if metadata.get("model_type") != "lstm":
+            raise ValueError(f"Expected an LSTM checkpoint at {args.lstm_model}")
+        sequence_models["lstm"] = lstm
+        model_metadata["lstm"] = {**metadata, "config": config}
 
     loader = get_evaluation_dataloader(
         root=args.data_root,
         batch_size=args.batch_size,
         num_workers=args.num_workers,
+        region=args.test_region,
     )
     class_names = get_class_names(loader.dataset)
     y_true, predictions, parcel_ids = predict_all(
-        loader, baseline, transformer, device, args.max_batches
+        loader, baseline, sequence_models, device, args.max_batches
     )
     if len(parcel_ids) != len(y_true):
         raise RuntimeError("Parcel IDs and labels became misaligned.")
 
     evaluation_metadata = {
-        "region": REGIONS["test"],
+        "region": args.test_region,
         "held_out": True,
         "class_names": class_names,
         "batch_size": args.batch_size,

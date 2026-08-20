@@ -23,6 +23,7 @@ from utils.evaluate import (  # noqa: E402
     calculate_metrics,
     get_class_names,
     load_baseline,
+    load_sequence_model,
     load_transformer,
     resolve_device,
 )
@@ -36,8 +37,14 @@ def parse_args():
         description="Evaluate early-season crop classification on held-out frh03."
     )
     parser.add_argument("--data-root", default=str(PROJECT_ROOT / "data"))
+    parser.add_argument("--test-region", default="frh03")
     parser.add_argument("--baseline-model", default=str(DEFAULT_RF_MODEL))
     parser.add_argument("--transformer-model", default=str(DEFAULT_TRANSFORMER_MODEL))
+    parser.add_argument(
+        "--lstm-model",
+        default=None,
+        help="Optional LSTM checkpoint to include in the comparison.",
+    )
     parser.add_argument(
         "--output-dir", default=str(PROJECT_ROOT / "results" / "early_season")
     )
@@ -68,13 +75,18 @@ def baseline_prefix_features(x_batch, masks, keep):
 
 
 def predict_early_season(
-    loader, baseline, transformer, device, fractions=DEFAULT_FRACTIONS, max_batches=None
+    loader,
+    baseline,
+    sequence_models,
+    device,
+    fractions=DEFAULT_FRACTIONS,
+    max_batches=None,
 ):
     labels, parcel_ids = [], []
-    predictions = {
-        "baseline": [[] for _ in fractions],
-        "transformer": [[] for _ in fractions],
-    }
+    predictions = {"baseline": [[] for _ in fractions]}
+    predictions.update(
+        {model_name: [[] for _ in fractions] for model_name in sequence_models}
+    )
     with torch.inference_mode():
         progress = tqdm(loader, desc="Early-season evaluation", unit="batch")
         for batch_index, (x_batch, y_batch, ids) in enumerate(progress):
@@ -97,18 +109,21 @@ def predict_early_season(
             truncated_x = repeated_x * masks_device.unsqueeze(-1)
             flat_x = truncated_x.reshape(-1, x_batch.size(1), x_batch.size(2))
             flat_mask = masks_device.reshape(-1, x_batch.size(1)).float()
-            transformer_batch = transformer(flat_x, flat_mask).argmax(dim=-1)
-            transformer_batch = transformer_batch.reshape(
-                len(fractions), x_batch.size(0)
-            ).cpu().numpy()
+            sequence_batches = {}
+            for model_name, model in sequence_models.items():
+                model_batch = model(flat_x, flat_mask).argmax(dim=-1)
+                sequence_batches[model_name] = model_batch.reshape(
+                    len(fractions), x_batch.size(0)
+                ).cpu().numpy()
 
             for fraction_index in range(len(fractions)):
                 predictions["baseline"][fraction_index].append(
                     baseline_batch[fraction_index]
                 )
-                predictions["transformer"][fraction_index].append(
-                    transformer_batch[fraction_index]
-                )
+                for model_name, model_batch in sequence_batches.items():
+                    predictions[model_name][fraction_index].append(
+                        model_batch[fraction_index]
+                    )
 
     if not labels:
         raise ValueError("Early-season evaluation produced no batches.")
@@ -164,16 +179,34 @@ def main():
     transformer, transformer_metadata, transformer_config = load_transformer(
         args.transformer_model, device
     )
+    sequence_models = {"transformer": transformer}
+    model_metadata = {
+        "baseline": baseline_metadata,
+        "transformer": {
+            **transformer_metadata,
+            "config": transformer_config,
+        },
+    }
+    if args.lstm_model:
+        print(f"Loading LSTM from {args.lstm_model} on {device}")
+        lstm, lstm_metadata, lstm_config = load_sequence_model(
+            args.lstm_model, device
+        )
+        if lstm_metadata.get("model_type") != "lstm":
+            raise ValueError(f"Expected an LSTM checkpoint at {args.lstm_model}")
+        sequence_models["lstm"] = lstm
+        model_metadata["lstm"] = {**lstm_metadata, "config": lstm_config}
     loader = get_evaluation_dataloader(
         root=args.data_root,
         batch_size=args.batch_size,
         num_workers=args.num_workers,
+        region=args.test_region,
     )
     class_names = get_class_names(loader.dataset)
     y_true, predictions, parcel_ids = predict_early_season(
         loader,
         baseline,
-        transformer,
+        sequence_models,
         device,
         max_batches=args.max_batches,
     )
@@ -224,7 +257,7 @@ def main():
     plot_metric(metrics_table, "weighted_f1", output_dir / "weighted_f1_by_fraction.png")
     summary = {
         "evaluation": {
-            "region": "frh03",
+            "region": args.test_region,
             "held_out": True,
             "sample_count": int(len(y_true)),
             "fractions": list(DEFAULT_FRACTIONS),
@@ -232,13 +265,7 @@ def main():
             "method": "retain the first ceil(fraction * valid_observations) observations",
             "class_names": class_names,
         },
-        "model_metadata": {
-            "baseline": baseline_metadata,
-            "transformer": {
-                **transformer_metadata,
-                "config": transformer_config,
-            },
-        },
+        "model_metadata": model_metadata,
         "thresholds": thresholds,
     }
     (output_dir / "summary.json").write_text(

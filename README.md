@@ -22,8 +22,9 @@ requirements.txt: List of dependencies required to run the project.
 From the repository root:
 
 ```powershell
-python models\baseline.py --data-root .\data --output models\rf_baseline.pkl
-python models\deep-learning\train.py --data-root .\data --epochs 15 --patience 4 --resume
+python models\baseline.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --output models\rf_development.pkl
+python models\deep-learning\train.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --epochs 30 --patience 5 --output models\deep-learning\checkpoints\transformer_dev_best.pt --resume
+python models\deep-learning\train_lstm.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --resume
 ```
 
 The project uses `frh01` for training, `frh02` for validation/model selection,
@@ -58,13 +59,20 @@ The root `comparison_summary.json` provides a compact comparison of both
 models. Results produced with `--max-batches` are smoke-test results and must
 not be reported as final model performance.
 
+After an LSTM checkpoint has been trained, evaluate all three model families
+with:
+
+```powershell
+python utils\evaluate.py --model all --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_best.pt
+```
+
 ## Early-season evaluation
 
 Evaluate both models after retaining the first 10%, 20%, ..., 100% of each
 parcel's valid observations:
 
 ```powershell
-python utils\early_season.py --data-root .\data --output-dir results\early_season
+python utils\early_season.py --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_best.pt --output-dir results\early_season
 ```
 
 The early-season output includes overall and per-class CSV tables, accuracy and

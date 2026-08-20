@@ -13,7 +13,7 @@ sys.path.insert(0, str(DEEP_LEARNING_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from data.dataset_loader import temporal_mean_features  # noqa: E402
-from model import CropClassifier  # noqa: E402
+from model import CropClassifier, LSTMClassifier  # noqa: E402
 from utils.early_season import prefix_masks  # noqa: E402
 from utils.evaluate import calculate_metrics  # noqa: E402
 
@@ -54,6 +54,25 @@ class EvaluationReliabilityTests(unittest.TestCase):
             num_heads=2,
             num_layers=1,
             dropout=0.0,
+        ).eval()
+        original = torch.tensor([[[1.0, 2.0], [3.0, 4.0]]])
+        padded = torch.tensor(
+            [[[1.0, 2.0], [3.0, 4.0], [0.0, 0.0], [0.0, 0.0]]]
+        )
+        with torch.inference_mode():
+            first = model(original, torch.tensor([[1.0, 1.0]]))
+            second = model(padded, torch.tensor([[1.0, 1.0, 0.0, 0.0]]))
+        torch.testing.assert_close(first, second, atol=1e-6, rtol=1e-6)
+
+    def test_lstm_prediction_is_padding_invariant(self):
+        torch.manual_seed(42)
+        model = LSTMClassifier(
+            num_bands=2,
+            num_classes=3,
+            hidden_size=4,
+            num_layers=2,
+            dropout=0.0,
+            bidirectional=True,
         ).eval()
         original = torch.tensor([[[1.0, 2.0], [3.0, 4.0]]])
         padded = torch.tensor(

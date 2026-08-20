@@ -16,8 +16,7 @@ from sklearn.model_selection import GridSearchCV
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from data.dataset_loader import (  # noqa: E402
     NUM_BANDS,
-    REGIONS,
-    get_breizhcrops_dataloaders,
+    get_regional_dataloaders,
     get_numpy_data_from_loader,
 )
 
@@ -58,13 +57,20 @@ def parse_args():
     parser.add_argument("--data-root", default="./data")
     parser.add_argument("--output", default="models/rf_baseline.pkl")
     parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument(
+        "--train-regions", nargs="+", default=["frh01", "frh02"]
+    )
+    parser.add_argument("--val-region", default="frh03")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
-    train_loader, val_loader = get_breizhcrops_dataloaders(
-        root=args.data_root, batch_size=args.batch_size
+    train_loader, val_loader = get_regional_dataloaders(
+        train_regions=args.train_regions,
+        val_region=args.val_region,
+        root=args.data_root,
+        batch_size=args.batch_size,
     )
     X_train, y_train, _ = get_numpy_data_from_loader(train_loader)
     X_val, y_val, _ = get_numpy_data_from_loader(val_loader)
@@ -78,9 +84,8 @@ def main():
         "model_type": "random_forest",
         "feature_type": "padding_aware_temporal_band_means",
         "num_bands": NUM_BANDS,
-        "train_region": REGIONS["train"],
-        "validation_region": REGIONS["val"],
-        "test_region": REGIONS["test"],
+        "train_regions": args.train_regions,
+        "validation_region": args.val_region,
         "best_parameters": best_parameters,
         "cv_macro_f1": cv_macro_f1,
         "validation_accuracy": val_accuracy,

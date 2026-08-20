@@ -20,8 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from data.dataset_loader import (  # noqa: E402
     NUM_BANDS,
-    REGIONS,
-    get_breizhcrops_dataloaders,
+    get_regional_dataloaders,
     valid_timestep_mask,
 )
 from model import CropClassifier  # noqa: E402
@@ -70,6 +69,10 @@ def class_weights(dataset):
 def parse_args():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-root", default="./data")
+    parser.add_argument(
+        "--train-regions", nargs="+", default=["frh01", "frh02"]
+    )
+    parser.add_argument("--val-region", default="frh03")
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--patience", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=128)
@@ -95,8 +98,11 @@ def main():
     set_seed()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("Using device:", device)
-    train_loader, val_loader = get_breizhcrops_dataloaders(
-        root=args.data_root, batch_size=args.batch_size
+    train_loader, val_loader = get_regional_dataloaders(
+        train_regions=args.train_regions,
+        val_region=args.val_region,
+        root=args.data_root,
+        batch_size=args.batch_size,
     )
     num_classes = train_loader.dataset.nclasses
     max_seq_len = max(
@@ -111,6 +117,12 @@ def main():
         "num_layers": args.num_layers,
         "dropout": args.dropout,
     }
+    run_signature = {
+        "config": config,
+        "train_regions": list(args.train_regions),
+        "validation_region": args.val_region,
+        "random_seed": 42,
+    }
     model = CropClassifier(**config).to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights(train_loader.dataset).to(device))
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=1e-4)
@@ -118,15 +130,18 @@ def main():
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
-    latest_output = output.with_name("checkpoint_latest.pt")
+    latest_output = output.with_name(f"{output.stem}_latest.pt")
     history = []
     best_loss = float("inf")
     epochs_without_improvement = 0
     start_epoch = 1
     if args.resume and latest_output.exists():
         checkpoint = torch.load(latest_output, map_location=device)
-        if checkpoint["config"] != config:
-            raise ValueError("Latest checkpoint configuration does not match this run.")
+        if checkpoint.get("run_signature") != run_signature:
+            raise ValueError(
+                "Latest checkpoint configuration or data split does not match this run. "
+                "Use a different --output path or omit --resume."
+            )
         model.load_state_dict(checkpoint["model_state"])
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         scheduler.load_state_dict(checkpoint["scheduler_state"])
@@ -165,9 +180,8 @@ def main():
                     "config": config,
                     "metadata": {
                         "model_type": "transformer",
-                        "train_region": REGIONS["train"],
-                        "validation_region": REGIONS["val"],
-                        "test_region": REGIONS["test"],
+                        "train_regions": args.train_regions,
+                        "validation_region": args.val_region,
                         "best_epoch": epoch,
                         "best_validation_loss": best_loss,
                         "random_seed": 42,
@@ -187,6 +201,7 @@ def main():
                 "history": history,
                 "best_loss": best_loss,
                 "epochs_without_improvement": epochs_without_improvement,
+                "run_signature": run_signature,
             },
             latest_output,
         )
@@ -194,7 +209,7 @@ def main():
             print(f"Early stopping after {epoch} epochs.")
             break
 
-    history_path = output.with_name("training_history.json")
+    history_path = output.with_name(f"{output.stem}_history.json")
     history_path.write_text(json.dumps(history, indent=2), encoding="utf-8")
     print("Saved best checkpoint to", output)
 
