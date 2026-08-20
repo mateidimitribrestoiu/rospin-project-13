@@ -27,6 +27,12 @@ python models\deep-learning\train.py --data-root .\data --train-regions frh01 fr
 python models\deep-learning\train_lstm.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --resume
 ```
 
+The LSTM supports the same GPU-resident fast path:
+
+```powershell
+python models\deep-learning\train_lstm.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --epochs 30 --patience 30 --batch-size 512 --amp --preload-device --output models\deep-learning\checkpoints\lstm_preloaded_best.pt --resume
+```
+
 On a CUDA runtime, the Transformer supports a higher-throughput input path with
 parallel workers, pinned asynchronous transfers, and mixed precision:
 

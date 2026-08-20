@@ -21,9 +21,11 @@ sys.path.insert(0, str(DEEP_LEARNING_ROOT))
 from data.dataset_loader import (  # noqa: E402
     NUM_BANDS,
     get_regional_dataloaders,
+    make_dataset_dataloader,
     valid_timestep_mask,
 )
 from model import LSTMClassifier  # noqa: E402
+from train import preload_dataset, run_preloaded_epoch  # noqa: E402
 
 
 def set_seed(seed: int = 42):
@@ -80,6 +82,12 @@ def parse_args():
     parser.add_argument("--epochs", type=int, default=30)
     parser.add_argument("--patience", type=int, default=5)
     parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument("--amp", action="store_true")
+    parser.add_argument(
+        "--preload-device",
+        action="store_true",
+        help="Load the complete train/validation split into device memory once.",
+    )
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     parser.add_argument("--weight-decay", type=float, default=1e-5)
     parser.add_argument("--hidden-size", type=int, default=128)
@@ -104,6 +112,7 @@ def main():
         val_region=args.val_region,
         root=args.data_root,
         batch_size=args.batch_size,
+        pin_memory=device.type == "cuda",
     )
     config = {
         "num_bands": NUM_BANDS,
@@ -118,6 +127,9 @@ def main():
         "train_regions": list(args.train_regions),
         "validation_region": args.val_region,
         "random_seed": args.seed,
+        "batch_size": args.batch_size,
+        "amp": args.amp,
+        "preload_device": args.preload_device,
     }
     model = LSTMClassifier(**config).to(device)
     criterion = nn.CrossEntropyLoss(
@@ -131,6 +143,7 @@ def main():
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, mode="min", factor=0.5, patience=2
     )
+    scaler = torch.amp.GradScaler("cuda", enabled=args.amp and device.type == "cuda")
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -151,6 +164,8 @@ def main():
         model.load_state_dict(checkpoint["model_state"])
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         scheduler.load_state_dict(checkpoint["scheduler_state"])
+        if checkpoint.get("scaler_state"):
+            scaler.load_state_dict(checkpoint["scaler_state"])
         history = checkpoint["history"]
         best_loss = checkpoint["best_loss"]
         epochs_without_improvement = checkpoint["epochs_without_improvement"]
@@ -162,22 +177,48 @@ def main():
         f"training parcels: {len(train_loader.dataset):,}; "
         f"validation parcels: {len(val_loader.dataset):,}"
     )
+    preloaded = None
+    if args.preload_device:
+        if device.type != "cuda":
+            raise ValueError("--preload-device requires a CUDA device.")
+        max_seq_len = max(
+            train_loader.dataset.maxseqlength, val_loader.dataset.maxseqlength
+        )
+        preload_train_loader = make_dataset_dataloader(
+            train_loader.dataset,
+            batch_size=args.batch_size,
+            shuffle=False,
+            num_workers=0,
+            pin_memory=True,
+        )
+        train_tensors = preload_dataset(
+            preload_train_loader, max_seq_len, device, "Preloading train"
+        )
+        val_tensors = preload_dataset(
+            val_loader, max_seq_len, device, "Preloading validation"
+        )
+        preloaded = train_tensors, val_tensors
+        allocated = torch.cuda.memory_allocated() / 1024**3
+        print(f"Preloaded datasets on GPU; allocated memory: {allocated:.2f} GiB")
     for epoch in range(start_epoch, args.epochs + 1):
-        train_loss, train_accuracy = run_epoch(
-            model,
-            train_loader,
-            criterion,
-            device,
-            optimizer,
-            f"Epoch {epoch} train",
-        )
-        validation_loss, validation_accuracy = run_epoch(
-            model,
-            val_loader,
-            criterion,
-            device,
-            description=f"Epoch {epoch} val",
-        )
+        if preloaded is None:
+            train_loss, train_accuracy = run_epoch(
+                model, train_loader, criterion, device, optimizer,
+                f"Epoch {epoch} train",
+            )
+            validation_loss, validation_accuracy = run_epoch(
+                model, val_loader, criterion, device,
+                description=f"Epoch {epoch} val",
+            )
+        else:
+            train_loss, train_accuracy = run_preloaded_epoch(
+                model, preloaded[0], args.batch_size, criterion, device,
+                optimizer, scaler, f"Epoch {epoch} train",
+            )
+            validation_loss, validation_accuracy = run_preloaded_epoch(
+                model, preloaded[1], args.batch_size, criterion, device,
+                scaler=scaler, description=f"Epoch {epoch} val",
+            )
         scheduler.step(validation_loss)
         row = {
             "epoch": epoch,
@@ -219,6 +260,7 @@ def main():
                 "model_state": model.state_dict(),
                 "optimizer_state": optimizer.state_dict(),
                 "scheduler_state": scheduler.state_dict(),
+                "scaler_state": scaler.state_dict(),
                 "config": config,
                 "history": history,
                 "best_loss": best_loss,
