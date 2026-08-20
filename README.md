@@ -27,8 +27,13 @@ python models\deep-learning\train.py --data-root .\data --train-regions frh01 fr
 python models\deep-learning\train_lstm.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --resume
 ```
 
-The project uses `frh01` for training, `frh02` for validation/model selection,
-and the untouched `frh03` region for final evaluation.
+For Colab GPU training, open `notebooks/colab_gpu_training.ipynb`, select a GPU
+runtime, and set its Google Drive data/checkpoint paths. Its development runs
+are restart-safe and can resume after a Colab disconnect.
+
+During development, the project trains on `frh01` + `frh02` and uses `frh03`
+for validation/model selection. The final frozen models will be refit on
+`frh01` + `frh02` + `frh03` and evaluated once on untouched `frh04`.
 
 ## Held-out evaluation
 
