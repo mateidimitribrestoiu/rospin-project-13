@@ -1,87 +1,126 @@
-import torch
+"""BreizhCrops data loading shared by training and evaluation."""
+
+from __future__ import annotations
+
+from typing import Callable
+
 import numpy as np
+import torch
+from breizhcrops import BreizhCrops
 from torch.utils.data import DataLoader
 
-from breizhcrops import BreizhCrops
-try:
-    from breizhcrops import collate_fn
-except ImportError:
-    def collate_fn(batch):
-        x_list = [torch.tensor(b[0]) if not isinstance(b[0], torch.Tensor) else b[0] for b in batch]
-        y_list = [b[1] for b in batch]
-        ids = [b[2] for b in batch]
 
-        x_padded = torch.nn.utils.rnn.pad_sequence(x_list, batch_first=True)
-        y_tensor = torch.tensor(y_list, dtype=torch.long)
-        return x_padded, y_tensor, ids
+REGIONS = {"train": "frh01", "val": "frh02", "test": "frh03"}
+NUM_BANDS = 13
 
 
-# --- OPCIUNEA A: (PyTorch / Deep Learning) ---
+def full_sequence_transform(x: np.ndarray) -> torch.Tensor:
+    """Return all 13 L1C reflectance bands in acquisition order.
+
+    The package default randomly resamples every parcel to 45 observations. That
+    is useful as training augmentation, but makes validation non-deterministic
+    and prevents a faithful early-season experiment.
+    """
+    selected = np.arange(13)
+    reflectance = x[:, selected].astype(np.float32, copy=False) * 1e-4
+    return torch.from_numpy(reflectance)
+
+
+def collate_variable_sequences(batch):
+    sequences, labels, parcel_ids = zip(*batch)
+    sequences = [torch.as_tensor(x, dtype=torch.float32) for x in sequences]
+    x_padded = torch.nn.utils.rnn.pad_sequence(
+        sequences, batch_first=True, padding_value=0.0
+    )
+    y = torch.as_tensor(labels, dtype=torch.long)
+    return x_padded, y, list(parcel_ids)
+
+
+def make_dataset(
+    region: str,
+    root: str = "./data",
+    transform: Callable[[np.ndarray], torch.Tensor] = full_sequence_transform,
+) -> BreizhCrops:
+    return BreizhCrops(
+        region=region,
+        root=root,
+        year=2017,
+        level="L1C",
+        transform=transform,
+    )
+
+
+def make_dataloader(
+    region: str,
+    root: str = "./data",
+    batch_size: int = 64,
+    shuffle: bool = False,
+    num_workers: int = 0,
+) -> DataLoader:
+    dataset = make_dataset(region=region, root=root)
+    generator = torch.Generator().manual_seed(42)
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        collate_fn=collate_variable_sequences,
+        num_workers=num_workers,
+        generator=generator,
+    )
+
+
 def get_breizhcrops_dataloaders(
-    train_region="frh01",
-    val_region="frh02",
-    root="./data",
-    batch_size=32,
-    num_workers=0
+    train_region: str = REGIONS["train"],
+    val_region: str = REGIONS["val"],
+    root: str = "./data",
+    batch_size: int = 32,
+    num_workers: int = 0,
 ):
-    train_dataset = BreizhCrops(region=train_region, root=root)
-    val_dataset = BreizhCrops(region=val_region, root=root)
-
-    train_loader = DataLoader(
-        dataset=train_dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        collate_fn=collate_fn,
-        num_workers=num_workers
+    train_loader = make_dataloader(
+        train_region, root, batch_size, shuffle=True, num_workers=num_workers
     )
-
-    val_loader = DataLoader(
-        dataset=val_dataset,
-        batch_size=batch_size,
-        shuffle=False,
-        collate_fn=collate_fn,
-        num_workers=num_workers
+    val_loader = make_dataloader(
+        val_region, root, batch_size, shuffle=False, num_workers=num_workers
     )
-
     return train_loader, val_loader
 
 
-# --- OPTIUNEA B: (Scikit-Learn / Baseline Model) ---
-def get_numpy_data_from_loader(dataloader, max_batches=5):
-    """
-    Extrage datele extrem de rapid direct din DataLoader-ul optimizat.
-    """
-    X_list = []
-    y_list = []
+def get_evaluation_dataloader(
+    root: str = "./data", batch_size: int = 64, num_workers: int = 0
+) -> DataLoader:
+    """Return the held-out frh03 loader used only for final evaluation."""
+    return make_dataloader(
+        REGIONS["test"], root, batch_size, shuffle=False, num_workers=num_workers
+    )
 
-    for i, (x_batch, y_batch, _) in enumerate(dataloader):
-        if max_batches and i >= max_batches:
+
+def valid_timestep_mask(x_batch: torch.Tensor) -> torch.Tensor:
+    return x_batch.abs().sum(dim=-1).ne(0)
+
+
+def temporal_mean_features(x_batch: torch.Tensor) -> torch.Tensor:
+    """Compute per-band means without including zero-padding."""
+    mask = valid_timestep_mask(x_batch).unsqueeze(-1)
+    counts = mask.sum(dim=1).clamp(min=1)
+    return (x_batch * mask).sum(dim=1) / counts
+
+
+def get_numpy_data_from_loader(dataloader, max_batches=None):
+    features, labels, parcel_ids = [], [], []
+    for index, (x_batch, y_batch, ids) in enumerate(dataloader):
+        if max_batches is not None and index >= max_batches:
             break
+        features.append(temporal_mean_features(x_batch).numpy())
+        labels.append(y_batch.numpy())
+        parcel_ids.extend(ids)
 
-        x_flat = x_batch.mean(dim=1).cpu().numpy()
-        X_list.append(x_flat)
-        y_list.append(y_batch.cpu().numpy())
-
-    X = np.concatenate(X_list, axis=0)
-    y = np.concatenate(y_list, axis=0)
-
-    return X, y
+    if not features:
+        raise ValueError("The dataloader produced no batches.")
+    return np.concatenate(features), np.concatenate(labels), parcel_ids
 
 
-# --- Test script ---
 if __name__ == "__main__":
-    print("Pipeline Test")
-
-
     train_loader, val_loader = get_breizhcrops_dataloaders(batch_size=16)
-    x_batch, y_batch, _ = next(iter(train_loader))
-
-    print("\n[Opțiunea A - PyTorch]")
-    print(f"   -> Batch Intrare (x): {x_batch.shape}")
-    print(f"   -> Batch Etichete (y): {y_batch.shape}")
-
-
-    X_train, y_train = get_numpy_data_from_loader(train_loader, max_batches=5)
-    print("\n[Opțiunea B - NumPy/Scikit-learn]")
-    print(f"   -> Matrice Intrare (X): {X_train.shape}")
-    print(f"   -> Vector Etichete (y): {y_train.shape}")
+    x_batch, y_batch, ids = next(iter(train_loader))
+    print("train batch:", x_batch.shape, y_batch.shape, len(ids))
+    print("validation parcels:", len(val_loader.dataset))

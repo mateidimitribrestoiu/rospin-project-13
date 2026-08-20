@@ -1,0 +1,49 @@
+{
+  "model": "baseline",
+  "evaluation": {
+    "region": "frh03",
+    "held_out": true,
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ],
+    "batch_size": 64,
+    "max_batches": null,
+    "sample_count": 166391
+  },
+  "model_metadata": {
+    "model_type": "random_forest",
+    "feature_type": "padding_aware_temporal_band_means",
+    "num_bands": 13,
+    "train_region": "frh01",
+    "validation_region": "frh02",
+    "test_region": "frh03",
+    "best_parameters": {
+      "max_depth": 20,
+      "min_samples_leaf": 2,
+      "n_estimators": 400
+    },
+    "cv_macro_f1": 0.3629748980407148,
+    "validation_accuracy": 0.5504710441181698,
+    "validation_macro_f1": 0.30252965356338674,
+    "random_seed": 42
+  },
+  "metrics": {
+    "sample_count": 166391,
+    "accuracy": 0.5167947785637445,
+    "balanced_accuracy": 0.2437490970940102,
+    "macro_precision": 0.30440194769543527,
+    "macro_recall": 0.2437490970940102,
+    "macro_f1": 0.24367813093216675,
+    "weighted_precision": 0.47790263675343286,
+    "weighted_recall": 0.5167947785637445,
+    "weighted_f1": 0.46895362691258907
+  }
+}

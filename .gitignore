@@ -12,7 +12,16 @@ __pycache__/
 data/2017/
 data/*.csv
 *.csv
+!results/baseline/confusion_matrix.csv
+!results/baseline/per_class_metrics.csv
+!results/transformer/confusion_matrix.csv
+!results/transformer/per_class_metrics.csv
+!results/early_season/metrics_by_fraction.csv
+!results/early_season/per_class_f1_by_fraction.csv
 .venv
+
+# Local integration-smoke outputs are intentionally not report artifacts.
+results_smoke/
 
 models/deep-learning/checkpoints/*.pt
 models/deep-learning/checkpoints/*.pth

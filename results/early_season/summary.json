@@ -1,0 +1,123 @@
+{
+  "evaluation": {
+    "region": "frh03",
+    "held_out": true,
+    "sample_count": 166391,
+    "fractions": [
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "max_batches": null,
+    "method": "retain the first ceil(fraction * valid_observations) observations",
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ]
+  },
+  "model_metadata": {
+    "baseline": {
+      "model_type": "random_forest",
+      "feature_type": "padding_aware_temporal_band_means",
+      "num_bands": 13,
+      "train_region": "frh01",
+      "validation_region": "frh02",
+      "test_region": "frh03",
+      "best_parameters": {
+        "max_depth": 20,
+        "min_samples_leaf": 2,
+        "n_estimators": 400
+      },
+      "cv_macro_f1": 0.3629748980407148,
+      "validation_accuracy": 0.5504710441181698,
+      "validation_macro_f1": 0.30252965356338674,
+      "random_seed": 42
+    },
+    "transformer": {
+      "model_type": "transformer",
+      "train_region": "frh01",
+      "validation_region": "frh02",
+      "test_region": "frh03",
+      "best_epoch": 12,
+      "best_validation_loss": 1.0998498555078005,
+      "random_seed": 42,
+      "config": {
+        "num_bands": 13,
+        "num_classes": 9,
+        "max_seq_len": 103,
+        "n_embed": 64,
+        "num_heads": 4,
+        "num_layers": 2,
+        "dropout": 0.1
+      }
+    }
+  },
+  "thresholds": {
+    "baseline": {
+      "macro_f1_80_percent": {
+        "fraction": 0.9,
+        "value": 0.2225528429229399,
+        "target": 0.1949425047457334,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.9,
+        "value": 0.2225528429229399,
+        "target": 0.21931031783895008,
+        "target_ratio": 0.9
+      },
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.4334429145807165,
+        "target": 0.41343582285099556,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.8,
+        "value": 0.476468078201345,
+        "target": 0.46511530070737,
+        "target_ratio": 0.9
+      }
+    },
+    "transformer": {
+      "macro_f1_80_percent": {
+        "fraction": 0.6,
+        "value": 0.22053216995728023,
+        "target": 0.21117797684222533,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.9,
+        "value": 0.2550067118265926,
+        "target": 0.2375752239475035,
+        "target_ratio": 0.9
+      },
+      "accuracy_80_percent": {
+        "fraction": 0.6,
+        "value": 0.3904237609005295,
+        "target": 0.383525551261787,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.8,
+        "value": 0.4353480657006689,
+        "target": 0.4314662451695104,
+        "target_ratio": 0.9
+      }
+    }
+  }
+}

@@ -1,58 +1,100 @@
+"""Train the Random Forest temporal-feature baseline."""
+
+from __future__ import annotations
+
+import argparse
+import json
 import os
-import sys
 import pickle
+import sys
+from pathlib import Path
+
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, f1_score
 from sklearn.model_selection import GridSearchCV
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from data.dataset_loader import get_breizhcrops_dataloaders, get_numpy_data_from_loader
+from data.dataset_loader import (  # noqa: E402
+    NUM_BANDS,
+    REGIONS,
+    get_breizhcrops_dataloaders,
+    get_numpy_data_from_loader,
+)
 
-def load_and_prepare_data():
-    print("Loading data...")
-    train_loader, val_loader = get_breizhcrops_dataloaders(batch_size=128)
-    X_train, y_train = get_numpy_data_from_loader(train_loader, max_batches=None)
-    X_val, y_val = get_numpy_data_from_loader(val_loader, max_batches=None)
-    
-    return X_train, y_train, X_val, y_val 
-
-def train_model_simple(X_train, y_train):
-    print(f"Training Simple Random Forest on {len(X_train)} parcels...")
-    model = RandomForestClassifier(n_estimators=100, random_state=42, n_jobs=-1)
-    model.fit(X_train, y_train)
-    return model
 
 def train_model_grid_search(X_train, y_train):
-    print(f"Starting Grid Search on {len(X_train)} parcels...")
-    param_grid = {
-        'n_estimators': [50, 100],
-        'max_depth': [10, None]
+    parameters = {
+        "n_estimators": [200, 400],
+        "max_depth": [20, None],
+        "min_samples_leaf": [1, 2],
     }
-    rf = RandomForestClassifier(random_state=42)
-    grid_search = GridSearchCV(estimator=rf, param_grid=param_grid, cv=3, n_jobs=-1, verbose=2)
-    grid_search.fit(X_train, y_train)
-    
-    print(f"\nBest parameters found: {grid_search.best_params_}")
-    return grid_search.best_estimator_
+    estimator = RandomForestClassifier(
+        class_weight="balanced_subsample", random_state=42, n_jobs=-1
+    )
+    search = GridSearchCV(
+        estimator,
+        parameters,
+        scoring="f1_macro",
+        cv=3,
+        n_jobs=-1,
+        verbose=2,
+        refit=True,
+    )
+    search.fit(X_train, y_train)
+    print("Best parameters:", search.best_params_)
+    print(f"Best cross-validation macro F1: {search.best_score_:.4f}")
+    return search.best_estimator_, search.best_params_, search.best_score_
 
-def save_model(model, filepath="models/rf_baseline.pkl"):
-    with open(filepath, 'wb') as file:
-        pickle.dump(model, file)
+
+def save_model(model, metadata, filepath):
+    filepath = Path(filepath)
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    with filepath.open("wb") as handle:
+        pickle.dump({"model": model, "metadata": metadata}, handle)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-root", default="./data")
+    parser.add_argument("--output", default="models/rf_baseline.pkl")
+    parser.add_argument("--batch-size", type=int, default=256)
+    return parser.parse_args()
+
 
 def main():
-    print("=== STARTING BASELINE PIPELINE ===")
-    X_train, y_train, X_val, y_val = load_and_prepare_data()
-    
-    model_antrenat = train_model_grid_search(X_train, y_train)
-    
-    print("\nMaking predictions on the validation set...")
-    predictii = model_antrenat.predict(X_val)
-    acuratete = accuracy_score(y_val, predictii)
-    print(f"Model accuracy is: {acuratete * 100:.2f}%")
-    
-    save_model(model_antrenat)
-    print("=== PIPELINE SUCCESSFULLY COMPLETED ===")
+    args = parse_args()
+    train_loader, val_loader = get_breizhcrops_dataloaders(
+        root=args.data_root, batch_size=args.batch_size
+    )
+    X_train, y_train, _ = get_numpy_data_from_loader(train_loader)
+    X_val, y_val, _ = get_numpy_data_from_loader(val_loader)
+
+    print(f"Training parcels: {len(y_train):,}; validation parcels: {len(y_val):,}")
+    model, best_parameters, cv_macro_f1 = train_model_grid_search(X_train, y_train)
+    predictions = model.predict(X_val)
+    val_accuracy = accuracy_score(y_val, predictions)
+    val_macro_f1 = f1_score(y_val, predictions, average="macro")
+    metadata = {
+        "model_type": "random_forest",
+        "feature_type": "padding_aware_temporal_band_means",
+        "num_bands": NUM_BANDS,
+        "train_region": REGIONS["train"],
+        "validation_region": REGIONS["val"],
+        "test_region": REGIONS["test"],
+        "best_parameters": best_parameters,
+        "cv_macro_f1": cv_macro_f1,
+        "validation_accuracy": val_accuracy,
+        "validation_macro_f1": val_macro_f1,
+        "random_seed": 42,
+    }
+    save_model(model, metadata, args.output)
+    Path(args.output).with_suffix(".json").write_text(
+        json.dumps(metadata, indent=2), encoding="utf-8"
+    )
+    print(f"Validation accuracy: {val_accuracy:.4f}")
+    print(f"Validation macro F1: {val_macro_f1:.4f}")
+    print(f"Saved model to {args.output}")
+
 
 if __name__ == "__main__":
     main()
-    

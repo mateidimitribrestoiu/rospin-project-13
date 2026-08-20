@@ -1,5 +1,5 @@
 torch>=2.0.0
-breizhcrops>=0.0.11
+breizhcrops==0.0.4.1
 pandas>=1.5.0
 numpy>=1.24.0
 matplotlib>=3.7.0

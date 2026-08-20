@@ -16,3 +16,69 @@ stretch_goal/: Advanced project features (spatial cross-validation, map visualiz
 eda.py: Script dedicated to Exploratory Data Analysis (class distributions, parcel counts, visualizations).
 
 requirements.txt: List of dependencies required to run the project.
+
+## Train the models
+
+From the repository root:
+
+```powershell
+python models\baseline.py --data-root .\data --output models\rf_baseline.pkl
+python models\deep-learning\train.py --data-root .\data --epochs 15 --patience 4 --resume
+```
+
+The project uses `frh01` for training, `frh02` for validation/model selection,
+and the untouched `frh03` region for final evaluation.
+
+## Held-out evaluation
+
+Evaluate both saved models on exactly the same `frh03` parcels:
+
+```powershell
+python utils\evaluate.py --model both --data-root .\data --output-dir results
+```
+
+For a quick integration smoke test, limit the number of batches and write to a
+separate directory:
+
+```powershell
+python utils\evaluate.py --model both --data-root .\data --output-dir results_smoke --max-batches 2
+```
+
+Each model directory contains:
+
+- `metrics.json`: overall, balanced, macro, and weighted metrics
+- `per_class_metrics.csv`: precision, recall, F1, and support per crop
+- `confusion_matrix.csv` and `.npy`: reusable raw counts
+- `confusion_matrix.png`: report-ready raw matrix
+- `normalized_confusion_matrix.png`: class-normalized matrix
+- `confusion_pairs.json`: largest directional crop confusions
+- `predictions.csv`: parcel-level labels and predictions
+
+The root `comparison_summary.json` provides a compact comparison of both
+models. Results produced with `--max-batches` are smoke-test results and must
+not be reported as final model performance.
+
+## Early-season evaluation
+
+Evaluate both models after retaining the first 10%, 20%, ..., 100% of each
+parcel's valid observations:
+
+```powershell
+python utils\early_season.py --data-root .\data --output-dir results\early_season
+```
+
+The early-season output includes overall and per-class CSV tables, accuracy and
+F1 curves, and the first observation fraction at which each model reaches 80%
+and 90% of its full-season performance.
+
+## Reliability checks
+
+Run the evaluation reliability tests with:
+
+```powershell
+python -m unittest tests\test_evaluation.py -v
+```
+
+The checks cover padding-aware Random Forest features, valid prefix lengths,
+metrics with absent classes, and Transformer prediction invariance to added
+zero-padding.
