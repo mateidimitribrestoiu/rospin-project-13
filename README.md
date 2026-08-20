@@ -54,12 +54,12 @@ is private, add a read-only fine-grained token as `GITHUB_TOKEN` in Colab's
 Secrets panel and enable notebook access before running the setup cell.
 
 During development, the project trains on `frh01` + `frh02` and uses `frh03`
-for validation/model selection. The final frozen models will be refit on
-`frh01` + `frh02` + `frh03` and evaluated once on untouched `frh04`.
+for validation and model selection. The selected frozen models are then
+evaluated once on untouched `frh04`; no retraining uses `frh03` or `frh04`.
 
-## Held-out evaluation
+## Development evaluation
 
-Evaluate both saved models on exactly the same `frh03` parcels:
+Evaluate saved models on the `frh03` development-validation parcels:
 
 ```powershell
 python utils\evaluate.py --model both --data-root .\data --output-dir results
@@ -91,6 +91,16 @@ with:
 
 ```powershell
 python utils\evaluate.py --model all --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_best.pt
+```
+
+For final held-out testing, freeze the choices made on `frh03`, use `frh04` as
+the evaluation region, and write to a separate output directory. The committed
+final artifacts and interpretation are in `results/final_h04/` and
+`results/final_report.md`. Model binaries and raw parcel predictions remain
+local because of their size.
+
+```powershell
+python utils\evaluate.py --model all --data-root .\data --test-region frh04 --baseline-model models\rf_development.pkl --transformer-model colab\transformer_optimized_best.pt --lstm-model colab\lstm_preloaded_best_latest.pt --output-dir results\final_h04
 ```
 
 ## Early-season evaluation

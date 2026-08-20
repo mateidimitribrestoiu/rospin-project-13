@@ -1,0 +1,66 @@
+{
+  "evaluation": {
+    "region": "frh03",
+    "held_out": false,
+    "purpose": "development checkpoint selection",
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ],
+    "batch_size": 256,
+    "sample_count": 166391
+  },
+  "models": {
+    "transformer_best_loss": {
+      "sample_count": 166391,
+      "accuracy": 0.49095804460577797,
+      "balanced_accuracy": 0.36666515445245923,
+      "macro_precision": 0.33454527390265515,
+      "macro_recall": 0.36666515445245923,
+      "macro_f1": 0.30355030534763283,
+      "weighted_precision": 0.6359043694166627,
+      "weighted_recall": 0.49095804460577797,
+      "weighted_f1": 0.5411539367356032
+    },
+    "transformer_epoch_30": {
+      "sample_count": 166391,
+      "accuracy": 0.48758045807766043,
+      "balanced_accuracy": 0.36642842673523823,
+      "macro_precision": 0.34188025698852953,
+      "macro_recall": 0.36642842673523823,
+      "macro_f1": 0.2903196708689444,
+      "weighted_precision": 0.6489963361011016,
+      "weighted_recall": 0.48758045807766043,
+      "weighted_f1": 0.5306257398142709
+    },
+    "lstm_best_loss": {
+      "sample_count": 166391,
+      "accuracy": 0.739018336328287,
+      "balanced_accuracy": 0.6146581114393086,
+      "macro_precision": 0.5564536694944698,
+      "macro_recall": 0.6146581114393086,
+      "macro_f1": 0.5542031708592601,
+      "weighted_precision": 0.7826070305455423,
+      "weighted_recall": 0.739018336328287,
+      "weighted_f1": 0.754857148455394
+    },
+    "lstm_epoch_30": {
+      "sample_count": 166391,
+      "accuracy": 0.7650053187972907,
+      "balanced_accuracy": 0.5923826042587284,
+      "macro_precision": 0.5453121153655849,
+      "macro_recall": 0.5923826042587284,
+      "macro_f1": 0.5577832446101209,
+      "weighted_precision": 0.771791470830413,
+      "weighted_recall": 0.7650053187972907,
+      "weighted_f1": 0.7649893157784604
+    }
+  }
+}

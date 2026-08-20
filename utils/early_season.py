@@ -21,6 +21,7 @@ from utils.evaluate import (  # noqa: E402
     DEFAULT_RF_MODEL,
     DEFAULT_TRANSFORMER_MODEL,
     calculate_metrics,
+    compatible_sequence_input,
     get_class_names,
     load_baseline,
     load_sequence_model,
@@ -108,10 +109,10 @@ def predict_early_season(
             )
             truncated_x = repeated_x * masks_device.unsqueeze(-1)
             flat_x = truncated_x.reshape(-1, x_batch.size(1), x_batch.size(2))
-            flat_mask = masks_device.reshape(-1, x_batch.size(1)).float()
             sequence_batches = {}
             for model_name, model in sequence_models.items():
-                model_batch = model(flat_x, flat_mask).argmax(dim=-1)
+                model_x, model_mask = compatible_sequence_input(model, flat_x)
+                model_batch = model(model_x, model_mask).argmax(dim=-1)
                 sequence_batches[model_name] = model_batch.reshape(
                     len(fractions), x_batch.size(0)
                 ).cpu().numpy()

@@ -45,6 +45,24 @@ def train_model_grid_search(X_train, y_train):
     return search.best_estimator_, search.best_params_, search.best_score_
 
 
+def train_model_fixed(X_train, y_train):
+    """Fit the hyperparameters selected during the preliminary RF search."""
+    parameters = {
+        "n_estimators": 400,
+        "max_depth": 20,
+        "min_samples_leaf": 2,
+    }
+    estimator = RandomForestClassifier(
+        **parameters,
+        class_weight="balanced_subsample",
+        random_state=42,
+        n_jobs=-1,
+        verbose=1,
+    )
+    estimator.fit(X_train, y_train)
+    return estimator, parameters
+
+
 def save_model(model, metadata, filepath):
     filepath = Path(filepath)
     filepath.parent.mkdir(parents=True, exist_ok=True)
@@ -61,6 +79,11 @@ def parse_args():
         "--train-regions", nargs="+", default=["frh01", "frh02"]
     )
     parser.add_argument("--val-region", default="frh03")
+    parser.add_argument(
+        "--fixed-parameters",
+        action="store_true",
+        help="Reuse the preliminary best RF parameters instead of a new grid search.",
+    )
     return parser.parse_args()
 
 
@@ -76,7 +99,13 @@ def main():
     X_val, y_val, _ = get_numpy_data_from_loader(val_loader)
 
     print(f"Training parcels: {len(y_train):,}; validation parcels: {len(y_val):,}")
-    model, best_parameters, cv_macro_f1 = train_model_grid_search(X_train, y_train)
+    if args.fixed_parameters:
+        model, best_parameters = train_model_fixed(X_train, y_train)
+        cv_macro_f1 = None
+    else:
+        model, best_parameters, cv_macro_f1 = train_model_grid_search(
+            X_train, y_train
+        )
     predictions = model.predict(X_val)
     val_accuracy = accuracy_score(y_val, predictions)
     val_macro_f1 = f1_score(y_val, predictions, average="macro")
@@ -88,6 +117,9 @@ def main():
         "validation_region": args.val_region,
         "best_parameters": best_parameters,
         "cv_macro_f1": cv_macro_f1,
+        "parameter_selection": (
+            "preliminary_search" if args.fixed_parameters else "current_grid_search"
+        ),
         "validation_accuracy": val_accuracy,
         "validation_macro_f1": val_macro_f1,
         "random_seed": 42,

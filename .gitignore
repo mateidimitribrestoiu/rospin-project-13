@@ -18,10 +18,17 @@ data/*.csv
 !results/transformer/per_class_metrics.csv
 !results/early_season/metrics_by_fraction.csv
 !results/early_season/per_class_f1_by_fraction.csv
+!results/development_checkpoints/*/confusion_matrix.csv
+!results/development_checkpoints/*/per_class_metrics.csv
+!results/development_rf/baseline/confusion_matrix.csv
+!results/development_rf/baseline/per_class_metrics.csv
+!results/final_h04/*/confusion_matrix.csv
+!results/final_h04/*/per_class_metrics.csv
 .venv
 
 # Local integration-smoke outputs are intentionally not report artifacts.
 results_smoke/
+colab/
 
 models/deep-learning/checkpoints/*.pt
 models/deep-learning/checkpoints/*.pth

@@ -47,7 +47,7 @@ DEFAULT_LSTM_MODEL = DEEP_LEARNING_ROOT / "checkpoints" / "lstm_best.pt"
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Evaluate trained crop classifiers on held-out frh03 parcels."
+        description="Evaluate trained crop classifiers on a selected region."
     )
     parser.add_argument(
         "--model",
@@ -130,6 +130,16 @@ def get_class_names(dataset) -> list[str]:
     return mapping["classname"].astype(str).tolist()
 
 
+def compatible_sequence_input(model, x_batch):
+    """Respect a frozen model's learned positional-table length at inference."""
+    model_x = x_batch
+    positional = getattr(model, "pos_enc", None)
+    table = getattr(positional, "position_embedding_table", None)
+    if table is not None and model_x.size(1) > table.num_embeddings:
+        model_x = model_x[:, : table.num_embeddings]
+    return model_x, valid_timestep_mask(model_x).float()
+
+
 def predict_all(loader, baseline, sequence_models, device, max_batches=None):
     labels, parcel_ids = [], []
     predictions = {}
@@ -150,9 +160,9 @@ def predict_all(loader, baseline, sequence_models, device, max_batches=None):
                 predictions["baseline"].append(baseline.predict(features))
             if sequence_models:
                 x_device = x_batch.to(device)
-                mask = valid_timestep_mask(x_device).float()
                 for model_name, model in sequence_models.items():
-                    logits = model(x_device, mask)
+                    model_x, model_mask = compatible_sequence_input(model, x_device)
+                    logits = model(model_x, model_mask)
                     predictions[model_name].append(
                         logits.argmax(dim=-1).cpu().numpy()
                     )

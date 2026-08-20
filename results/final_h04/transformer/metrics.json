@@ -1,0 +1,52 @@
+{
+  "model": "transformer",
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ],
+    "batch_size": 256,
+    "max_batches": null,
+    "sample_count": 122614
+  },
+  "model_metadata": {
+    "model_type": "transformer",
+    "train_regions": [
+      "frh01",
+      "frh02"
+    ],
+    "validation_region": "frh03",
+    "best_epoch": 17,
+    "best_validation_loss": 1.7897063332178418,
+    "random_seed": 42,
+    "config": {
+      "num_bands": 13,
+      "num_classes": 9,
+      "max_seq_len": 103,
+      "n_embed": 64,
+      "num_heads": 4,
+      "num_layers": 2,
+      "dropout": 0.1
+    }
+  },
+  "metrics": {
+    "sample_count": 122614,
+    "accuracy": 0.5165070872820395,
+    "balanced_accuracy": 0.438531639885815,
+    "macro_precision": 0.4282038778097033,
+    "macro_recall": 0.438531639885815,
+    "macro_f1": 0.3636522388155143,
+    "weighted_precision": 0.686131028821892,
+    "weighted_recall": 0.5165070872820395,
+    "weighted_f1": 0.5556278582881519
+  }
+}

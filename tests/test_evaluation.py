@@ -15,10 +15,17 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from data.dataset_loader import temporal_mean_features  # noqa: E402
 from model import CropClassifier, LSTMClassifier  # noqa: E402
 from utils.early_season import prefix_masks  # noqa: E402
-from utils.evaluate import calculate_metrics  # noqa: E402
+from utils.evaluate import calculate_metrics, compatible_sequence_input  # noqa: E402
 
 
 class EvaluationReliabilityTests(unittest.TestCase):
+    def test_transformer_input_is_limited_to_learned_positions(self):
+        model = CropClassifier(13, 9, 3, 8, 2, 1, 0.0)
+        batch = torch.ones(2, 4, 13)
+        compatible, mask = compatible_sequence_input(model, batch)
+        self.assertEqual(tuple(compatible.shape), (2, 3, 13))
+        self.assertEqual(tuple(mask.shape), (2, 3))
+
     def test_temporal_mean_ignores_padding(self):
         batch = torch.tensor([[[1.0, 3.0], [3.0, 5.0], [0.0, 0.0]]])
         result = temporal_mean_features(batch)
