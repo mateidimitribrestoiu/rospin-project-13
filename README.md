@@ -27,6 +27,13 @@ python models\deep-learning\train.py --data-root .\data --train-regions frh01 fr
 python models\deep-learning\train_lstm.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --resume
 ```
 
+On a CUDA runtime, the Transformer supports a higher-throughput input path with
+parallel workers, pinned asynchronous transfers, and mixed precision:
+
+```powershell
+python models\deep-learning\train.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --batch-size 1024 --num-workers 4 --prefetch-factor 2 --amp --output models\deep-learning\checkpoints\transformer_optimized_best.pt
+```
+
 For Colab GPU training, open `notebooks/colab_gpu_training.ipynb`, select a GPU
 runtime, and set its Google Drive data/checkpoint paths. Its development runs
 are restart-safe and can resume after a Colab disconnect. Because the repository

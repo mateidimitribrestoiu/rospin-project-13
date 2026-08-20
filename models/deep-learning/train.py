@@ -32,7 +32,9 @@ def set_seed(seed: int = 42):
     torch.manual_seed(seed)
 
 
-def run_epoch(model, loader, criterion, device, optimizer=None, description=""):
+def run_epoch(
+    model, loader, criterion, device, optimizer=None, scaler=None, description=""
+):
     training = optimizer is not None
     model.train(training)
     total_loss = correct = total = 0.0
@@ -40,17 +42,23 @@ def run_epoch(model, loader, criterion, device, optimizer=None, description=""):
     with context:
         progress = tqdm(loader, desc=description, leave=False, unit="batch")
         for x_batch, y_batch, _ in progress:
-            x_batch = x_batch.to(device)
-            y_batch = y_batch.to(device)
+            x_batch = x_batch.to(device, non_blocking=True)
+            y_batch = y_batch.to(device, non_blocking=True)
             mask = valid_timestep_mask(x_batch).float()
             if training:
                 optimizer.zero_grad(set_to_none=True)
-            logits = model(x_batch, mask)
-            loss = criterion(logits, y_batch)
+            use_amp = scaler is not None and scaler.is_enabled()
+            with torch.autocast(
+                device_type=device.type, dtype=torch.float16, enabled=use_amp
+            ):
+                logits = model(x_batch, mask)
+                loss = criterion(logits, y_batch)
             if training:
-                loss.backward()
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
                 nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
-                optimizer.step()
+                scaler.step(optimizer)
+                scaler.update()
             batch_size = x_batch.size(0)
             total_loss += loss.item() * batch_size
             correct += logits.argmax(dim=-1).eq(y_batch).sum().item()
@@ -76,6 +84,9 @@ def parse_args():
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--patience", type=int, default=4)
     parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--prefetch-factor", type=int, default=2)
+    parser.add_argument("--amp", action="store_true")
     parser.add_argument("--learning-rate", type=float, default=3e-4)
     parser.add_argument("--n-embed", type=int, default=64)
     parser.add_argument("--num-heads", type=int, default=4)
@@ -103,6 +114,9 @@ def main():
         val_region=args.val_region,
         root=args.data_root,
         batch_size=args.batch_size,
+        num_workers=args.num_workers,
+        pin_memory=device.type == "cuda",
+        prefetch_factor=args.prefetch_factor,
     )
     num_classes = train_loader.dataset.nclasses
     max_seq_len = max(
@@ -122,11 +136,14 @@ def main():
         "train_regions": list(args.train_regions),
         "validation_region": args.val_region,
         "random_seed": 42,
+        "batch_size": args.batch_size,
+        "amp": args.amp,
     }
     model = CropClassifier(**config).to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights(train_loader.dataset).to(device))
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
+    scaler = torch.amp.GradScaler("cuda", enabled=args.amp and device.type == "cuda")
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -145,6 +162,8 @@ def main():
         model.load_state_dict(checkpoint["model_state"])
         optimizer.load_state_dict(checkpoint["optimizer_state"])
         scheduler.load_state_dict(checkpoint["scheduler_state"])
+        if checkpoint.get("scaler_state"):
+            scaler.load_state_dict(checkpoint["scaler_state"])
         history = checkpoint["history"]
         best_loss = checkpoint["best_loss"]
         epochs_without_improvement = checkpoint["epochs_without_improvement"]
@@ -156,10 +175,10 @@ def main():
     )
     for epoch in range(start_epoch, args.epochs + 1):
         train_loss, train_accuracy = run_epoch(
-            model, train_loader, criterion, device, optimizer, f"Epoch {epoch} train"
+            model, train_loader, criterion, device, optimizer, scaler, f"Epoch {epoch} train"
         )
         val_loss, val_accuracy = run_epoch(
-            model, val_loader, criterion, device, description=f"Epoch {epoch} val"
+            model, val_loader, criterion, device, scaler=scaler, description=f"Epoch {epoch} val"
         )
         scheduler.step()
         row = {
@@ -197,6 +216,7 @@ def main():
                 "model_state": model.state_dict(),
                 "optimizer_state": optimizer.state_dict(),
                 "scheduler_state": scheduler.state_dict(),
+                "scaler_state": scaler.state_dict(),
                 "config": config,
                 "history": history,
                 "best_loss": best_loss,

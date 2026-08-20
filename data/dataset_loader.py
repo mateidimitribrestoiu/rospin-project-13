@@ -81,8 +81,16 @@ def make_dataset_dataloader(
     batch_size: int = 64,
     shuffle: bool = False,
     num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
 ) -> DataLoader:
     generator = torch.Generator().manual_seed(42)
+    options = {}
+    if num_workers > 0:
+        options.update(
+            persistent_workers=True,
+            prefetch_factor=prefetch_factor,
+        )
     return DataLoader(
         dataset,
         batch_size=batch_size,
@@ -90,6 +98,8 @@ def make_dataset_dataloader(
         collate_fn=collate_variable_sequences,
         num_workers=num_workers,
         generator=generator,
+        pin_memory=pin_memory,
+        **options,
     )
 
 
@@ -99,9 +109,13 @@ def make_dataloader(
     batch_size: int = 64,
     shuffle: bool = False,
     num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
 ) -> DataLoader:
     dataset = make_dataset(region=region, root=root)
-    return make_dataset_dataloader(dataset, batch_size, shuffle, num_workers)
+    return make_dataset_dataloader(
+        dataset, batch_size, shuffle, num_workers, pin_memory, prefetch_factor
+    )
 
 
 def make_multi_region_dataloader(
@@ -110,9 +124,13 @@ def make_multi_region_dataloader(
     batch_size: int = 64,
     shuffle: bool = False,
     num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
 ) -> DataLoader:
     dataset = make_multi_region_dataset(regions, root=root)
-    return make_dataset_dataloader(dataset, batch_size, shuffle, num_workers)
+    return make_dataset_dataloader(
+        dataset, batch_size, shuffle, num_workers, pin_memory, prefetch_factor
+    )
 
 
 def get_regional_dataloaders(
@@ -121,6 +139,8 @@ def get_regional_dataloaders(
     root: str = "./data",
     batch_size: int = 32,
     num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
 ):
     train_loader = make_multi_region_dataloader(
         train_regions,
@@ -128,6 +148,8 @@ def get_regional_dataloaders(
         batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers,
+        pin_memory=pin_memory,
+        prefetch_factor=prefetch_factor,
     )
     val_loader = make_dataloader(
         val_region,
@@ -135,6 +157,8 @@ def get_regional_dataloaders(
         batch_size=batch_size,
         shuffle=False,
         num_workers=num_workers,
+        pin_memory=pin_memory,
+        prefetch_factor=prefetch_factor,
     )
     return train_loader, val_loader
 
