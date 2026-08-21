@@ -12,7 +12,13 @@ DEEP_LEARNING_ROOT = PROJECT_ROOT / "models" / "deep-learning"
 sys.path.insert(0, str(DEEP_LEARNING_ROOT))
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from data.dataset_loader import temporal_mean_features  # noqa: E402
+from data.dataset_loader import (  # noqa: E402
+    BENCHMARK_RF_GRID_SIZE,
+    NUM_BANDS,
+    benchmark_rf_transform,
+    temporal_mean_features,
+)
+from models.rf_benchmark import benchmark_rf_parameters  # noqa: E402
 from model import CropClassifier, LSTMClassifier  # noqa: E402
 from utils.early_season import prefix_masks  # noqa: E402
 from utils.evaluate import calculate_metrics, compatible_sequence_input  # noqa: E402
@@ -30,6 +36,26 @@ class EvaluationReliabilityTests(unittest.TestCase):
         batch = torch.tensor([[[1.0, 3.0], [3.0, 5.0], [0.0, 0.0]]])
         result = temporal_mean_features(batch)
         torch.testing.assert_close(result, torch.tensor([[2.0, 4.0]]))
+
+    def test_benchmark_rf_preprocessing_has_paper_feature_count(self):
+        raw = np.zeros((3, 17), dtype=np.float64)
+        raw[:, :NUM_BANDS] = np.array([1000.0, 9000.0, 3000.0])[:, None]
+        raw[:, 15] = [0, 1024, 0]
+        raw[:, 16] = np.array(
+            ["2017-01-02", "2017-06-01", "2017-12-28"],
+            dtype="datetime64[ns]",
+        ).astype(np.int64)
+        features = benchmark_rf_transform(raw)
+        self.assertEqual(features.numel(), BENCHMARK_RF_GRID_SIZE * NUM_BANDS)
+        # The cloudy middle observation is excluded, so interpolation stays
+        # between the two clear reflectances instead of approaching 0.9.
+        self.assertLess(float(features.max()), 0.31)
+
+    def test_benchmark_rf_uses_published_estimator_parameters(self):
+        parameters = benchmark_rf_parameters()
+        self.assertEqual(parameters["n_estimators"], 500)
+        self.assertEqual(parameters["max_depth"], 25)
+        self.assertEqual(parameters["max_features"], "sqrt")
 
     def test_prefix_masks_keep_at_least_one_observation(self):
         batch = torch.tensor(

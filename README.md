@@ -59,6 +59,24 @@ evaluated once on untouched `frh04`; no retraining uses `frh03` or `frh04`.
 
 ## Development evaluation
 
+### Paper-aligned Random Forest reproduction
+
+The original team Random Forest remains available through `models/baseline.py`.
+A separate paper-aligned development experiment reproduces the BreizhCrops RF
+design: cloud-free linear interpolation on 71 five-day dates (923 L1C
+features), followed by 500 trees, maximum depth 25, and `sqrt` feature sampling.
+It trains on `frh01` + `frh02` and validates on `frh03`:
+
+```powershell
+python models\rf_benchmark.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --output models\rf_benchmark_development.pkl
+```
+
+The model binary is ignored by Git; its JSON metadata is suitable for version
+control. The 2020 paper specifies 71 dates separated by five days but does not
+state the grid endpoints. This implementation records its explicit interior
+full-year grid in the artifact metadata instead of presenting that detail as an
+exact reproduction.
+
 Evaluate saved models on the `frh03` development-validation parcels:
 
 ```powershell

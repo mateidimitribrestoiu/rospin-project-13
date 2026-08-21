@@ -14,6 +14,14 @@ from torch.utils.data import ConcatDataset, DataLoader
 
 REGIONS = {"train": "frh01", "val": "frh02", "test": "frh03"}
 NUM_BANDS = 13
+BENCHMARK_RF_GRID_SIZE = 71
+BENCHMARK_RF_GRID_START = "2017-01-06"
+BENCHMARK_RF_GRID_FREQUENCY_DAYS = 5
+
+# Raw BreizhCrops L1C arrays contain the 13 reflectance bands followed by
+# QA10, QA20, QA60, and the acquisition timestamp (doa).
+L1C_QA60_INDEX = 15
+L1C_DATE_INDEX = 16
 
 
 def full_sequence_transform(x: np.ndarray) -> torch.Tensor:
@@ -26,6 +34,64 @@ def full_sequence_transform(x: np.ndarray) -> torch.Tensor:
     selected = np.arange(13)
     reflectance = x[:, selected].astype(np.float32, copy=False) * 1e-4
     return torch.from_numpy(reflectance)
+
+
+def benchmark_rf_transform(x: np.ndarray) -> torch.Tensor:
+    """Build the 923-feature Random Forest input described in the paper.
+
+    The published BreizhCrops RF linearly interpolates cloud-free L1C
+    reflectances on 71 dates separated by five days, then flattens the
+    resulting 71 x 13 grid. The archived paper does not state its two endpoint
+    dates. We use the 71 interior points of a full-year five-day grid
+    (2017-01-06 through 2017-12-22), which avoids extrapolating to January 1 or
+    December 27 for the observed 2017 acquisition range.
+    """
+    raw = np.asarray(x)
+    if raw.ndim != 2 or raw.shape[1] <= L1C_DATE_INDEX:
+        raise ValueError(
+            "Benchmark RF preprocessing requires raw L1C arrays with 17 columns."
+        )
+
+    dates = raw[:, L1C_DATE_INDEX].astype("datetime64[ns]")
+    reflectance = raw[:, :NUM_BANDS].astype(np.float64, copy=False)
+    cloud_free = raw[:, L1C_QA60_INDEX] == 0
+    finite = np.isfinite(reflectance).all(axis=1) & ~np.isnat(dates)
+    usable = cloud_free & finite
+    if usable.sum() < 2:
+        raise ValueError(
+            "Benchmark RF interpolation requires at least two cloud-free observations."
+        )
+
+    source_days = dates[usable].astype("datetime64[D]").astype(np.int64)
+    source_values = reflectance[usable]
+    order = np.argsort(source_days, kind="stable")
+    source_days = source_days[order]
+    source_values = source_values[order]
+
+    # Defensive support for duplicate acquisition dates.
+    unique_days, inverse = np.unique(source_days, return_inverse=True)
+    if len(unique_days) != len(source_days):
+        totals = np.zeros((len(unique_days), NUM_BANDS), dtype=np.float64)
+        counts = np.zeros(len(unique_days), dtype=np.int64)
+        np.add.at(totals, inverse, source_values)
+        np.add.at(counts, inverse, 1)
+        source_days = unique_days
+        source_values = totals / counts[:, None]
+
+    grid_start = np.datetime64(BENCHMARK_RF_GRID_START, "D").astype(np.int64)
+    target_days = grid_start + (
+        np.arange(BENCHMARK_RF_GRID_SIZE) * BENCHMARK_RF_GRID_FREQUENCY_DAYS
+    )
+    interpolated = np.empty(
+        (BENCHMARK_RF_GRID_SIZE, NUM_BANDS), dtype=np.float32
+    )
+    for band in range(NUM_BANDS):
+        interpolated[:, band] = np.interp(
+            target_days, source_days, source_values[:, band]
+        ).astype(np.float32)
+
+    interpolated *= 1e-4
+    return torch.from_numpy(interpolated.reshape(-1))
 
 
 def collate_variable_sequences(batch):
