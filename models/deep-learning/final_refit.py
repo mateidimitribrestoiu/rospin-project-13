@@ -69,6 +69,7 @@ def main():
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(42)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print("Using device:", device, flush=True)
     train_loader = make_multi_region_dataloader(
         args.train_regions, root=args.data_root, batch_size=spec["batch_size"],
         shuffle=True, pin_memory=device.type == "cuda",
@@ -103,8 +104,16 @@ def main():
         print(f"Resuming after epoch {checkpoint['epoch']}")
     if not args.preload_device or device.type != "cuda":
         raise ValueError("Final Colab refit requires --preload-device on CUDA.")
+    print(
+        f"Train regions: {args.train_regions}; "
+        f"training parcels: {len(train_loader.dataset):,}; "
+        f"max length: {train_loader.dataset.maxseqlength}",
+        flush=True,
+    )
     preload_loader = make_dataset_dataloader(train_loader.dataset, batch_size=spec["batch_size"], shuffle=False, pin_memory=True)
     tensors = preload_dataset(preload_loader, train_loader.dataset.maxseqlength, device, "Preloading final-refit training data")
+    allocated = torch.cuda.memory_allocated() / 1024**3
+    print(f"Preloaded dataset on GPU; allocated memory: {allocated:.2f} GiB", flush=True)
     print(f"Final refit: {args.model}; regions={args.train_regions}; parcels={len(train_loader.dataset):,}; epochs={spec['epochs']}")
     for epoch in range(start_epoch, spec["epochs"] + 1):
         loss, accuracy = run_preloaded_epoch(model, tensors, spec["batch_size"], criterion, device, optimizer, scaler, f"Final refit epoch {epoch}")
