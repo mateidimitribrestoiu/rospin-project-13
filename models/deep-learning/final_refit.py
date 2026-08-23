@@ -110,7 +110,8 @@ def main():
         loss, accuracy = run_preloaded_epoch(model, tensors, spec["batch_size"], criterion, device, optimizer, scaler, f"Final refit epoch {epoch}")
         scheduler.step()
         row = {"epoch": epoch, "train_loss": loss, "train_accuracy": accuracy, "learning_rate": optimizer.param_groups[0]["lr"]}
-        history.append(row); print(json.dumps(row))
+        history.append(row)
+        print(json.dumps(row), flush=True)
         metadata = {
             "model_type": args.model, "experiment": "published_hparams_final_refit",
             "train_regions": list(args.train_regions), "validation_region": None,
