@@ -72,13 +72,17 @@ def load_features(dataset, batch_size: int, description: str):
 
 def parse_args():
     parser = argparse.ArgumentParser(
-        description="Train the paper-aligned Random Forest and validate on H03."
+        description="Train the paper-aligned Random Forest and evaluate one region."
     )
     parser.add_argument("--data-root", default=str(PROJECT_ROOT / "data"))
     parser.add_argument(
         "--train-regions", nargs="+", default=["frh01", "frh02"]
     )
     parser.add_argument("--val-region", default="frh03")
+    parser.add_argument(
+        "--final-refit", action="store_true",
+        help="Label H01+H02+H03 training and H04 evaluation as the frozen final run.",
+    )
     parser.add_argument("--batch-size", type=int, default=512)
     parser.add_argument(
         "--output",
@@ -129,7 +133,10 @@ def main():
 
     metadata = {
         "model_type": "random_forest",
-        "experiment": "breizhcrops_paper_aligned_development",
+        "experiment": (
+            "breizhcrops_paper_aligned_final_refit"
+            if args.final_refit else "breizhcrops_paper_aligned_development"
+        ),
         "feature_type": "cloud_free_linear_interpolation_5_day_71x13_flattened",
         "feature_count": int(X_train.shape[1]),
         "num_bands": NUM_BANDS,
@@ -142,12 +149,14 @@ def main():
         ),
         "cloud_rule": "QA60 equals zero",
         "train_regions": list(args.train_regions),
-        "validation_region": args.val_region,
+        "validation_region": None if args.final_refit else args.val_region,
+        "test_region": args.val_region if args.final_refit else None,
+        "held_out_evaluation": bool(args.final_refit),
         "parameters": parameters,
-        "validation_accuracy": accuracy_score(y_val, predictions),
-        "validation_balanced_accuracy": balanced_accuracy_score(y_val, predictions),
-        "validation_macro_f1": f1_score(y_val, predictions, average="macro"),
-        "validation_weighted_f1": f1_score(y_val, predictions, average="weighted"),
+        ("test_accuracy" if args.final_refit else "validation_accuracy"): accuracy_score(y_val, predictions),
+        ("test_balanced_accuracy" if args.final_refit else "validation_balanced_accuracy"): balanced_accuracy_score(y_val, predictions),
+        ("test_macro_f1" if args.final_refit else "validation_macro_f1"): f1_score(y_val, predictions, average="macro"),
+        ("test_weighted_f1" if args.final_refit else "validation_weighted_f1"): f1_score(y_val, predictions, average="weighted"),
         "reference": "Russwurm et al., BreizhCrops, ISPRS Archives 2020",
     }
 

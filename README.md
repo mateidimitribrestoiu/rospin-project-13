@@ -77,6 +77,13 @@ state the grid endpoints. This implementation records its explicit interior
 full-year grid in the artifact metadata instead of presenting that detail as an
 exact reproduction.
 
+For the fixed published-inspired final refit, the Colab notebook trains each
+selected model from scratch on `frh01` + `frh02` + `frh03` for a predetermined
+epoch count, without a validation loader or early stopping, and evaluates the
+frozen result on `frh04`. Deep-model final refits use
+`models/deep-learning/final_refit.py`; existing development checkpoints and
+results are not overwritten.
+
 Evaluate saved models on the `frh03` development-validation parcels:
 
 ```powershell
