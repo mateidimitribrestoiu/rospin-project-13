@@ -52,6 +52,7 @@ def parse_args():
     parser.add_argument("--output", required=True)
     parser.add_argument("--amp", action="store_true")
     parser.add_argument("--preload-device", action="store_true")
+    parser.add_argument("--preload-batch-size", type=int, default=1024)
     parser.add_argument("--resume", action="store_true")
     return parser.parse_args()
 
@@ -110,7 +111,12 @@ def main():
         f"max length: {train_loader.dataset.maxseqlength}",
         flush=True,
     )
-    preload_loader = make_dataset_dataloader(train_loader.dataset, batch_size=spec["batch_size"], shuffle=False, pin_memory=True)
+    preload_loader = make_dataset_dataloader(
+        train_loader.dataset,
+        batch_size=args.preload_batch_size,
+        shuffle=False,
+        pin_memory=True,
+    )
     tensors = preload_dataset(preload_loader, train_loader.dataset.maxseqlength, device, "Preloading final-refit training data")
     allocated = torch.cuda.memory_allocated() / 1024**3
     print(f"Preloaded dataset on GPU; allocated memory: {allocated:.2f} GiB", flush=True)
