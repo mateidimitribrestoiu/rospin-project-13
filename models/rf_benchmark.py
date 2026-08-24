@@ -62,12 +62,24 @@ def load_features(dataset, batch_size: int, description: str):
         num_workers=0,
         collate_fn=feature_collate,
     )
-    features, labels, parcel_ids = [], [], []
+    features = None
+    labels = np.empty(len(dataset), dtype=np.int64)
+    parcel_ids = [None] * len(dataset)
+    offset = 0
     for x_batch, y_batch, ids in tqdm(loader, desc=description, unit="batch"):
-        features.append(x_batch.numpy())
-        labels.append(y_batch.numpy())
-        parcel_ids.extend(ids)
-    return np.concatenate(features), np.concatenate(labels), parcel_ids
+        x_numpy = x_batch.numpy()
+        if features is None:
+            features = np.empty(
+                (len(dataset), x_numpy.shape[1]), dtype=x_numpy.dtype
+            )
+        end = offset + len(y_batch)
+        features[offset:end] = x_numpy
+        labels[offset:end] = y_batch.numpy()
+        parcel_ids[offset:end] = ids
+        offset = end
+    if features is None:
+        raise ValueError("Cannot train Random Forest on an empty dataset.")
+    return features, labels, parcel_ids
 
 
 def parse_args():
@@ -118,10 +130,6 @@ def main():
     X_train, y_train, _ = load_features(
         train_dataset, args.batch_size, "Preparing benchmark train features"
     )
-    X_val, y_val, _ = load_features(
-        val_dataset, args.batch_size, "Preparing benchmark validation features"
-    )
-
     parameters = benchmark_rf_parameters()
     model = RandomForestClassifier(**parameters, verbose=1)
     print(
@@ -129,6 +137,10 @@ def main():
         f"{X_train.shape[1]:,} features"
     )
     model.fit(X_train, y_train)
+    # Keep H04/H03 features out of memory while the forest is being fitted.
+    X_val, y_val, _ = load_features(
+        val_dataset, args.batch_size, "Preparing benchmark validation features"
+    )
     predictions = model.predict(X_val)
 
     metadata = {
