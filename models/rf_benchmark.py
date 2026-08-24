@@ -97,6 +97,12 @@ def parse_args():
     )
     parser.add_argument("--batch-size", type=int, default=512)
     parser.add_argument(
+        "--n-estimators",
+        type=int,
+        default=None,
+        help="Override the published 500-tree preset for a faster experiment.",
+    )
+    parser.add_argument(
         "--output",
         default=str(PROJECT_ROOT / "models" / "rf_benchmark_development.pkl"),
     )
@@ -131,6 +137,14 @@ def main():
         train_dataset, args.batch_size, "Preparing benchmark train features"
     )
     parameters = benchmark_rf_parameters()
+    if args.n_estimators is not None:
+        if args.n_estimators < 1:
+            raise ValueError("--n-estimators must be at least 1.")
+        parameters["n_estimators"] = args.n_estimators
+    elif args.final_refit:
+        # Keep the published preset available while making the large Colab
+        # H01+H02+H03 final run practical on its two CPU workers.
+        parameters["n_estimators"] = 300
     model = RandomForestClassifier(**parameters, verbose=1)
     print(
         f"Training benchmark RF on {len(y_train):,} parcels with "
