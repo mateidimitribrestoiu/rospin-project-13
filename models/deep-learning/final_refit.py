@@ -35,11 +35,11 @@ PUBLISHED = {
         "config": {"n_embed": 64, "num_heads": 1, "num_layers": 3, "dropout": 0.4},
     },
     "lstm": {
-        "epochs": 17,
-        "learning_rate": 0.009880117756170353,
-        "weight_decay": 5.256755602421856e-7,
+        "epochs": 30,
+        "learning_rate": 1e-3,
+        "weight_decay": 1e-5,
         "batch_size": 512,
-        "config": {"hidden_size": 128, "num_layers": 4, "dropout": 0.5713020228087161, "bidirectional": True},
+        "config": {"hidden_size": 128, "num_layers": 3, "dropout": 0.2, "bidirectional": True},
     },
 }
 
@@ -84,7 +84,18 @@ def main():
     model = model.to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights(train_loader.dataset).to(device))
     optimizer = torch.optim.AdamW(model.parameters(), lr=spec["learning_rate"], weight_decay=spec["weight_decay"])
-    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=spec["epochs"])
+    if args.model == "lstm":
+        # Freeze the ReduceLROnPlateau reductions observed in the successful
+        # H01+H02/H03 run so the final refit does not require validation.
+        scheduler = torch.optim.lr_scheduler.MultiStepLR(
+            optimizer,
+            milestones=[12, 15, 18, 21, 24, 27, 30],
+            gamma=0.5,
+        )
+    else:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
+            optimizer, T_max=spec["epochs"]
+        )
     scaler = torch.amp.GradScaler("cuda", enabled=args.amp and device.type == "cuda")
     output = Path(args.output); output.parent.mkdir(parents=True, exist_ok=True)
     latest = output.with_name(f"{output.stem}_latest.pt")
@@ -128,7 +139,8 @@ def main():
         history.append(row)
         print(json.dumps(row), flush=True)
         metadata = {
-            "model_type": args.model, "experiment": "published_hparams_final_refit",
+            "model_type": args.model,
+            "experiment": "proven_lstm_final_refit" if args.model == "lstm" else "published_hparams_final_refit",
             "train_regions": list(args.train_regions), "validation_region": None,
             "fixed_epochs": spec["epochs"], "completed_epoch": epoch,
             "learning_rate": spec["learning_rate"], "weight_decay": spec["weight_decay"], "random_seed": 42,
