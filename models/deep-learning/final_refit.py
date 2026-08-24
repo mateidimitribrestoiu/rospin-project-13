@@ -26,13 +26,13 @@ from model import CropClassifier, LSTMClassifier  # noqa: E402
 from train import preload_dataset, run_preloaded_epoch  # noqa: E402
 
 
-PUBLISHED = {
+FINAL_REFIT_SPECS = {
     "transformer": {
-        "epochs": 26,
-        "learning_rate": 1.31e-3,
-        "weight_decay": 5.52e-8,
+        "epochs": 30,
+        "learning_rate": 5e-4,
+        "weight_decay": 1e-4,
         "batch_size": 256,
-        "config": {"n_embed": 64, "num_heads": 1, "num_layers": 3, "dropout": 0.4},
+        "config": {"n_embed": 128, "num_heads": 4, "num_layers": 3, "dropout": 0.2},
     },
     "lstm": {
         "epochs": 30,
@@ -65,7 +65,7 @@ def class_weights(dataset):
 
 def main():
     args = parse_args()
-    spec = PUBLISHED[args.model]
+    spec = FINAL_REFIT_SPECS[args.model]
     random.seed(42); np.random.seed(42); torch.manual_seed(42)
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(42)
@@ -140,7 +140,7 @@ def main():
         print(json.dumps(row), flush=True)
         metadata = {
             "model_type": args.model,
-            "experiment": "proven_lstm_final_refit" if args.model == "lstm" else "published_hparams_final_refit",
+            "experiment": "proven_lstm_final_refit" if args.model == "lstm" else "tuned_transformer_final_refit",
             "train_regions": list(args.train_regions), "validation_region": None,
             "fixed_epochs": spec["epochs"], "completed_epoch": epoch,
             "learning_rate": spec["learning_rate"], "weight_decay": spec["weight_decay"], "random_seed": 42,
