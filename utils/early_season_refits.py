@@ -50,7 +50,7 @@ DEFAULT_OUTPUT = (
     PROJECT_ROOT
     / "results"
     / "sentinel-2-breizh-crops"
-    / "05-refit-early-season"
+    / "04-final-refit-early-season"
 )
 
 

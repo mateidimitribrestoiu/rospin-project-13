@@ -151,14 +151,14 @@ chronological observations and reruns inference.
 Evaluate the neural refits on GPU:
 
 ```powershell
-python utils\early_season_refits.py --models transformer lstm --data-root .\data --test-region frh04 --device cuda --output-dir results\sentinel-2-breizh-crops\05-refit-early-season
+python utils\early_season_refits.py --models transformer lstm --data-root .\data --test-region frh04 --device cuda --output-dir results\sentinel-2-breizh-crops\04-final-refit-early-season
 ```
 
 Then evaluate the existing paper-aligned Random Forest on a CPU/High-RAM
 runtime and merge it into the same directory:
 
 ```powershell
-python utils\early_season_refits.py --models random-forest --append --data-root .\data --test-region frh04 --device cpu --output-dir results\sentinel-2-breizh-crops\05-refit-early-season
+python utils\early_season_refits.py --models random-forest --append --data-root .\data --test-region frh04 --device cpu --output-dir results\sentinel-2-breizh-crops\04-final-refit-early-season
 ```
 
 The output includes overall and per-class CSV tables, accuracy and F1 curves,

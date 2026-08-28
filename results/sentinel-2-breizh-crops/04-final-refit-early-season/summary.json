@@ -1,0 +1,307 @@
+{
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "sample_count": 122614,
+    "fractions": [
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "max_batches": null,
+    "method": "retain first ceil(fraction * chronological observations)",
+    "retraining": false,
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ]
+  },
+  "model_metadata": {
+    "transformer": {
+      "model_type": "transformer",
+      "experiment": "tuned_transformer_final_refit",
+      "train_regions": [
+        "frh01",
+        "frh02",
+        "frh03"
+      ],
+      "validation_region": null,
+      "fixed_epochs": 30,
+      "completed_epoch": 30,
+      "learning_rate": 0.0005,
+      "weight_decay": 0.0001,
+      "random_seed": 42,
+      "config": {
+        "num_bands": 13,
+        "num_classes": 9,
+        "n_embed": 128,
+        "num_heads": 4,
+        "num_layers": 3,
+        "dropout": 0.2,
+        "max_seq_len": 103
+      }
+    },
+    "lstm": {
+      "model_type": "lstm",
+      "experiment": "proven_lstm_final_refit",
+      "train_regions": [
+        "frh01",
+        "frh02",
+        "frh03"
+      ],
+      "validation_region": null,
+      "fixed_epochs": 30,
+      "completed_epoch": 30,
+      "learning_rate": 0.001,
+      "weight_decay": 1e-05,
+      "random_seed": 42,
+      "config": {
+        "num_bands": 13,
+        "num_classes": 9,
+        "hidden_size": 128,
+        "num_layers": 3,
+        "dropout": 0.2,
+        "bidirectional": true
+      }
+    },
+    "random-forest": {
+      "model_type": "random_forest",
+      "experiment": "breizhcrops_paper_aligned_final_refit",
+      "feature_type": "cloud_free_linear_interpolation_5_day_71x13_flattened",
+      "feature_count": 923,
+      "num_bands": 13,
+      "grid_start": "2017-01-06",
+      "grid_size": 71,
+      "grid_frequency_days": 5,
+      "grid_endpoint_note": "The paper specifies 71 five-day dates but not their endpoints; this implementation uses the interior full-year grid.",
+      "cloud_rule": "QA60 equals zero",
+      "train_regions": [
+        "frh01",
+        "frh02",
+        "frh03"
+      ],
+      "validation_region": null,
+      "test_region": "frh04",
+      "held_out_evaluation": true,
+      "parameters": {
+        "n_estimators": 300,
+        "max_depth": 25,
+        "max_features": "sqrt",
+        "criterion": "gini",
+        "min_samples_split": 2,
+        "min_samples_leaf": 1,
+        "bootstrap": true,
+        "class_weight": null,
+        "random_state": 42,
+        "n_jobs": -1
+      },
+      "test_accuracy": 0.7705400688339015,
+      "test_balanced_accuracy": 0.5288833545822946,
+      "test_macro_f1": 0.5313010142161925,
+      "test_weighted_f1": 0.7546939693418571,
+      "reference": "Russwurm et al., BreizhCrops, ISPRS Archives 2020"
+    }
+  },
+  "preprocessing": {
+    "random-forest": {
+      "method": "causal cloud-free five-day interpolation from prefix only",
+      "future_grid_fill": "carry last available prefix observation",
+      "zero_cloud_free_prefix_fallback_counts": {
+        "0.1": 76533,
+        "0.2": 226,
+        "0.3": 0,
+        "0.4": 0,
+        "0.5": 0,
+        "0.6": 0,
+        "0.7": 0,
+        "0.8": 0,
+        "0.9": 0,
+        "1.0": 0
+      }
+    }
+  },
+  "thresholds": {
+    "transformer": {
+      "accuracy_80_percent": {
+        "fraction": 0.5,
+        "value": 0.6603813593879981,
+        "target": 0.6122759228146868,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.6,
+        "value": 0.7103022493353125,
+        "target": 0.6888104131665226,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.7,
+        "value": 0.7551339977490336,
+        "target": 0.7270776583424404,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.5,
+        "value": 0.4693783550781246,
+        "target": 0.44616829465236774,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.7,
+        "value": 0.5394875777988818,
+        "target": 0.5019393314839137,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.7,
+        "value": 0.5394875777988818,
+        "target": 0.5298248498996866,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.5,
+        "value": 0.6662645622863559,
+        "target": 0.6169638915760336,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.6,
+        "value": 0.7122581493584353,
+        "target": 0.6940843780230377,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.7,
+        "value": 0.7558057707966285,
+        "target": 0.7326446212465397,
+        "target_ratio": 0.95
+      }
+    },
+    "lstm": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7200482815991649,
+        "target": 0.632541145383072,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7200482815991649,
+        "target": 0.7116087885559561,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.5,
+        "value": 0.7578009036488492,
+        "target": 0.751142610142398,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5169183038845541,
+        "target": 0.4611870456197412,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.5,
+        "value": 0.5255138536071629,
+        "target": 0.5188354263222089,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.8,
+        "value": 0.5556625222320991,
+        "target": 0.5476596166734427,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7279783934643096,
+        "target": 0.6337479922682228,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7279783934643096,
+        "target": 0.7129664913017506,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.5,
+        "value": 0.752965977904158,
+        "target": 0.7525757408185145,
+        "target_ratio": 0.95
+      }
+    },
+    "random-forest": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7359763159182475,
+        "target": 0.6164320550671212,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7359763159182475,
+        "target": 0.6934860619505113,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7359763159182475,
+        "target": 0.7320130653922063,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5053378329395826,
+        "target": 0.425040811372954,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.5053378329395826,
+        "target": 0.47817091279457324,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.4,
+        "value": 0.5053378329395826,
+        "target": 0.5047359635053829,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7201823723079157,
+        "target": 0.6037551754734857,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7201823723079157,
+        "target": 0.6792245724076714,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7201823723079157,
+        "target": 0.7169592708747642,
+        "target_ratio": 0.95
+      }
+    }
+  }
+}

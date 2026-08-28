@@ -10,8 +10,9 @@ same 122,614 FRH04 parcels and nine-class label space.
 | LSTM (30 epochs) | **79.07%** | **59.83%** | **57.65%** | **79.22%** |
 
 The LSTM is the retained leader. The Transformer is second on balanced
-accuracy and macro F1. Random Forest per-class predictions have not yet been
-regenerated locally; its aggregate metrics and full model metadata are
-preserved in the held-out directory.
+accuracy and macro F1. All three models now have the same held-out artifact
+structure: aggregate metrics, per-class metrics, confusion matrices, and
+confusion-pair summaries. Parcel-level prediction CSV files are generated
+locally and intentionally excluded from version control.
 
 The 70.98% published-hyperparameter Transformer is intentionally excluded.

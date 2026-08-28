@@ -52,7 +52,8 @@ def parse_args():
             PROJECT_ROOT
             / "results"
             / "sentinel-2-breizh-crops"
-            / "04-early-season"
+            / "00-initial-frh03"
+            / "early-season-frh03"
         ),
     )
     parser.add_argument("--batch-size", type=int, default=64)

@@ -14,7 +14,7 @@ constitute Romanian-coverage validation.
 | [`01-model-development/`](01-model-development/) | RF selection and neural checkpoint comparison | FRH03 |
 | [`02-original-models/`](02-original-models/) | Original RF, Transformer, and LSTM benchmark | Untouched FRH04 |
 | [`03-final-refits/`](03-final-refits/) | Models refitted on FRH01–FRH03 | Untouched FRH04 |
-| [`04-early-season/`](04-early-season/) | Performance versus available season fraction | Experiment-specific |
+| [`04-final-refit-early-season/`](04-final-refit-early-season/) | Frozen refits versus available observations | Untouched FRH04 |
 
 ## Headline held-out comparison
 
@@ -33,6 +33,10 @@ original benchmark.
 The rejected 70.98%-accuracy Transformer run is deliberately excluded. It was
 an intermediate published-hyperparameter refit and is neither the retained
 51.65% original Transformer nor the retained 76.53% tuned final refit.
+
+The historical RF/Transformer early-season experiment belongs to the initial
+FRH03 stage and is archived under
+[`00-initial-frh03/early-season-frh03/`](00-initial-frh03/early-season-frh03/).
 
 ## Interpretation
 
