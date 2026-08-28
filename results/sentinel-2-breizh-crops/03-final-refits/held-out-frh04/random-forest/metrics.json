@@ -1,0 +1,34 @@
+{
+  "model": "random_forest",
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "sensor": "Sentinel-2 L1C",
+    "dataset": "BreizhCrops 2017",
+    "sample_count": 122614,
+    "class_count": 9
+  },
+  "model_metadata": {
+    "experiment": "breizhcrops_paper_aligned_final_refit",
+    "feature_type": "cloud_free_linear_interpolation_5_day_71x13_flattened",
+    "feature_count": 923,
+    "num_bands": 13,
+    "train_regions": ["frh01", "frh02", "frh03"],
+    "test_region": "frh04",
+    "n_estimators": 300,
+    "max_depth": 25,
+    "max_features": "sqrt",
+    "random_seed": 42
+  },
+  "metrics": {
+    "sample_count": 122614,
+    "accuracy": 0.7705400688339015,
+    "balanced_accuracy": 0.5288833545822946,
+    "macro_f1": 0.5313010142161925,
+    "weighted_f1": 0.7546939693418571
+  },
+  "artifact_status": {
+    "aggregate_metrics_available": true,
+    "per_class_artifacts_pending_regeneration": true
+  }
+}

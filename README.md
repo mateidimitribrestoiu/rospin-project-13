@@ -107,9 +107,11 @@ Each model directory contains:
 - `confusion_pairs.json`: largest directional crop confusions
 - `predictions.csv`: parcel-level labels and predictions
 
-The root `comparison_summary.json` provides a compact comparison of both
-models. Results produced with `--max-batches` are smoke-test results and must
-not be reported as final model performance.
+Each benchmark directory contains a `comparison_summary.json` for the models
+evaluated under that exact protocol. The complete, provenance-preserving
+results index is in `results/sentinel-2-breizh-crops/README.md`. Results
+produced with `--max-batches` are smoke tests and must not be reported as final
+model performance.
 
 After an LSTM checkpoint has been trained, evaluate all three model families
 with:
@@ -119,14 +121,25 @@ python utils\evaluate.py --model all --data-root .\data --lstm-model models\deep
 ```
 
 For final held-out testing, freeze the choices made on `frh03`, use `frh04` as
-the evaluation region, and write to a separate output directory. The committed
-final artifacts and interpretation are in `results/final_h04/` and
-`results/final_report.md`. Model binaries and raw parcel predictions remain
-local because of their size.
+the evaluation region, and write to a separate output directory. The original
+model artifacts are in
+`results/sentinel-2-breizh-crops/02-original-models/held-out-frh04/`. The
+full-data refits are in
+`results/sentinel-2-breizh-crops/03-final-refits/held-out-frh04/`. Model
+binaries and raw parcel predictions remain local because of their size.
+
+The retained neural refits can be regenerated independently with:
 
 ```powershell
-python utils\evaluate.py --model all --data-root .\data --test-region frh04 --baseline-model models\rf_development.pkl --transformer-model colab\transformer_optimized_best.pt --lstm-model colab\lstm_preloaded_best_latest.pt --output-dir results\final_h04
+python utils\evaluate.py --model transformer --data-root .\data --test-region frh04 --transformer-model models\deep-learning\checkpoints\transformer_tuned_final_refit.pt --output-dir results\sentinel-2-breizh-crops\03-final-refits\held-out-frh04
+python utils\evaluate.py --model lstm --data-root .\data --test-region frh04 --lstm-model models\deep-learning\checkpoints\lstm_proven_final_refit.pt --output-dir results\sentinel-2-breizh-crops\03-final-refits\held-out-frh04
 ```
+
+The paper-aligned Random Forest uses a different 923-feature interpolation
+pipeline from the original temporal-mean baseline. Its aggregate result is
+preserved, but its per-class artifacts require the dedicated evaluator that is
+the next regeneration task; do not pass it through the legacy baseline branch
+of `utils/evaluate.py`.
 
 ## Early-season evaluation
 
@@ -134,7 +147,7 @@ Evaluate both models after retaining the first 10%, 20%, ..., 100% of each
 parcel's valid observations:
 
 ```powershell
-python utils\early_season.py --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_best.pt --output-dir results\early_season
+python utils\early_season.py --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_proven_final_refit.pt --output-dir results\sentinel-2-breizh-crops\04-early-season
 ```
 
 The early-season output includes overall and per-class CSV tables, accuracy and

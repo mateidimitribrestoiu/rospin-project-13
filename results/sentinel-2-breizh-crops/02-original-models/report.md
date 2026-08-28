@@ -1,4 +1,4 @@
-# Final crop-classification report
+# Original-model crop-classification benchmark
 
 ## Experimental protocol
 
@@ -23,7 +23,8 @@ were evaluated on the same parcels and nine crop classes.
 The Transformer epoch-17 checkpoint was preferred to epoch 30 because its
 validation accuracy and F1 scores were higher. LSTM epoch 30 was selected
 because it improved validation accuracy and macro F1 over the best-loss epoch
-9 checkpoint. Detailed development results are in `development_report.md`.
+9 checkpoint. Detailed development results are in
+`../01-model-development/report.md`.
 
 ## Final held-out results on frh04
 
@@ -73,7 +74,7 @@ handling of rare crops and the permanent-versus-temporary meadow distinction.
 
 The exact training commands and data split are documented in the repository
 README. Final machine-readable metrics, per-class tables, confusion matrices,
-plots, and confusion-pair summaries are under `results/final_h04/`. The test
+plots, and confusion-pair summaries are under `held-out-frh04/`. The test
 suite is run with:
 
 ```powershell
