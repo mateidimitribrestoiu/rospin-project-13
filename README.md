@@ -143,16 +143,28 @@ of `utils/evaluate.py`.
 
 ## Early-season evaluation
 
-Evaluate both models after retaining the first 10%, 20%, ..., 100% of each
-parcel's valid observations:
+`utils/early_season.py` is retained only for the historical FRH03 experiment.
+Use `utils/early_season_refits.py` for the frozen final models on FRH04. It
+does not retrain: it retains the first 10%, 20%, ..., 100% of each parcel's
+chronological observations and reruns inference.
+
+Evaluate the neural refits on GPU:
 
 ```powershell
-python utils\early_season.py --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_proven_final_refit.pt --output-dir results\sentinel-2-breizh-crops\04-early-season
+python utils\early_season_refits.py --models transformer lstm --data-root .\data --test-region frh04 --device cuda --output-dir results\sentinel-2-breizh-crops\05-refit-early-season
 ```
 
-The early-season output includes overall and per-class CSV tables, accuracy and
-F1 curves, and the first observation fraction at which each model reaches 80%
-and 90% of its full-season performance.
+Then evaluate the existing paper-aligned Random Forest on a CPU/High-RAM
+runtime and merge it into the same directory:
+
+```powershell
+python utils\early_season_refits.py --models random-forest --append --data-root .\data --test-region frh04 --device cpu --output-dir results\sentinel-2-breizh-crops\05-refit-early-season
+```
+
+The output includes overall and per-class CSV tables, accuracy and F1 curves,
+and the first fraction at which each model reaches 80%, 90%, and 95% of its
+full-season performance. Random Forest prefixes are interpolated using only
+observations available at the cutoff; later acquisitions are never inspected.
 
 ## Reliability checks
 
