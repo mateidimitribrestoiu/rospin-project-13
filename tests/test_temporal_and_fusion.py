@@ -102,5 +102,25 @@ class DayOfYearConversionTests(unittest.TestCase):
         self.assertEqual(doy.tolist(), [1, 183, 365])
 
 
+class CollateWithDoyTests(unittest.TestCase):
+    def test_reflectance_and_doy_are_padded_consistently(self):
+        from data.dataset_loader import collate_with_doy
+
+        short = (torch.ones(2, 13), torch.tensor([10, 40]))
+        long = (torch.ones(4, 13), torch.tensor([5, 12, 60, 90]))
+        batch = [(short, 3, "p0"), (long, 1, "p1")]
+
+        x, doy, y, ids = collate_with_doy(batch)
+
+        self.assertEqual(tuple(x.shape), (2, 4, 13))
+        self.assertEqual(tuple(doy.shape), (2, 4))
+        self.assertEqual(y.tolist(), [3, 1])
+        self.assertEqual(ids, ["p0", "p1"])
+        # the shorter parcel is padded with zeros in both tensors
+        self.assertTrue(torch.equal(x[0, 2:], torch.zeros(2, 13)))
+        self.assertEqual(doy[0, 2:].tolist(), [0, 0])
+        self.assertEqual(doy.dtype, torch.long)
+
+
 if __name__ == "__main__":
     unittest.main()
