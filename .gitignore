@@ -24,6 +24,8 @@ data/*.csv
 !results/development_rf/baseline/per_class_metrics.csv
 !results/final_h04/*/confusion_matrix.csv
 !results/final_h04/*/per_class_metrics.csv
+!results/sentinel-1-fusion/*/confusion_matrix.csv
+!results/sentinel-1-fusion/*/per_class_metrics.csv
 .venv
 
 # Local integration-smoke outputs are intentionally not report artifacts.

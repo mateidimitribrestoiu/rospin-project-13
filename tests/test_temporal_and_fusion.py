@@ -21,6 +21,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from model.temporal_encoding import DateEmbedding, MAX_DOY  # noqa: E402
 from model.temporal_encoder import TemporalEncoder  # noqa: E402
 from model.temporal_classifier import TemporalCropClassifier  # noqa: E402
+from model.fusion_classifier import DualBranchCropClassifier, S1_BANDS  # noqa: E402
 
 
 class DateEmbeddingTests(unittest.TestCase):
@@ -120,6 +121,155 @@ class CollateWithDoyTests(unittest.TestCase):
         self.assertTrue(torch.equal(x[0, 2:], torch.zeros(2, 13)))
         self.assertEqual(doy[0, 2:].tolist(), [0, 0])
         self.assertEqual(doy.dtype, torch.long)
+
+
+class FusionClassifierTests(unittest.TestCase):
+    def _model(self, fusion="concat", **overrides):
+        params = dict(
+            num_classes=9, n_embed=16, num_heads=4, num_layers=2,
+            s2_bands=13, s1_bands=S1_BANDS, dropout=0.0, fusion=fusion,
+        )
+        params.update(overrides)
+        return DualBranchCropClassifier(**params)
+
+    def _s2(self, batch=4, steps=10):
+        x = torch.randn(batch, steps, 13)
+        doy = torch.randint(1, MAX_DOY + 1, (batch, steps))
+        return x, doy
+
+    def _s1(self, batch=4, steps=7):
+        x = torch.randn(batch, steps, S1_BANDS)
+        doy = torch.randint(1, MAX_DOY + 1, (batch, steps))
+        return x, doy
+
+    def test_logits_shape_with_and_without_s1(self):
+        for fusion in ("concat", "gated"):
+            model = self._model(fusion).eval()
+            s2_x, s2_doy = self._s2()
+            s1_x, s1_doy = self._s1()
+            with torch.inference_mode():
+                self.assertEqual(tuple(model(s2_x, s2_doy).shape), (4, 9))
+                self.assertEqual(
+                    tuple(model(s2_x, s2_doy, None, s1_x, s1_doy).shape), (4, 9)
+                )
+
+    def test_s2_only_equals_zeroed_s1(self):
+        for fusion in ("concat", "gated"):
+            torch.manual_seed(0)
+            model = self._model(fusion).eval()
+            s2_x, s2_doy = self._s2()
+            s1_zero_x = torch.zeros(4, 5, S1_BANDS)
+            s1_zero_doy = torch.zeros(4, 5, dtype=torch.long)
+            with torch.inference_mode():
+                omitted = model(s2_x, s2_doy)
+                empty_s1 = model(s2_x, s2_doy, None, s1_zero_x, s1_zero_doy)
+            torch.testing.assert_close(omitted, empty_s1, rtol=1e-5, atol=1e-5)
+
+    def test_modality_dropout_is_inactive_in_eval(self):
+        torch.manual_seed(0)
+        model = self._model(modality_dropout=0.9).eval()
+        s2_x, s2_doy = self._s2()
+        s1_x, s1_doy = self._s1()
+        with torch.inference_mode():
+            first = model(s2_x, s2_doy, None, s1_x, s1_doy)
+            second = model(s2_x, s2_doy, None, s1_x, s1_doy)
+        torch.testing.assert_close(first, second)
+
+    def test_prediction_is_invariant_to_zero_padding(self):
+        torch.manual_seed(0)
+        model = self._model("gated").eval()
+        s2_x = torch.tensor([[[1.0] * 13, [2.0] * 13]])
+        s2_doy = torch.tensor([[10, 40]])
+        s1_x = torch.tensor([[[0.5] * S1_BANDS, [0.7] * S1_BANDS]])
+        s1_doy = torch.tensor([[15, 45]])
+        s2_pad_x = torch.cat([s2_x, torch.zeros(1, 3, 13)], dim=1)
+        s2_pad_doy = torch.cat([s2_doy, torch.zeros(1, 3, dtype=torch.long)], dim=1)
+        s1_pad_x = torch.cat([s1_x, torch.zeros(1, 2, S1_BANDS)], dim=1)
+        s1_pad_doy = torch.cat([s1_doy, torch.zeros(1, 2, dtype=torch.long)], dim=1)
+        with torch.inference_mode():
+            base = model(s2_x, s2_doy, None, s1_x, s1_doy)
+            padded = model(s2_pad_x, s2_pad_doy, None, s1_pad_x, s1_pad_doy)
+        torch.testing.assert_close(base, padded, rtol=1e-4, atol=1e-4)
+
+    def test_overfits_a_small_synthetic_batch(self):
+        torch.manual_seed(0)
+        model = self._model("concat", n_embed=32, dropout=0.0).train()
+        s2_x = torch.randn(16, 12, 13)
+        s2_doy = torch.randint(1, MAX_DOY + 1, (16, 12))
+        s1_x = torch.randn(16, 9, S1_BANDS)
+        s1_doy = torch.randint(1, MAX_DOY + 1, (16, 9))
+        y = torch.randint(0, 9, (16,))
+        opt = torch.optim.Adam(model.parameters(), lr=5e-3)
+        loss_fn = torch.nn.CrossEntropyLoss()
+        first = None
+        for _ in range(200):
+            opt.zero_grad()
+            loss = loss_fn(model(s2_x, s2_doy, None, s1_x, s1_doy), y)
+            loss.backward()
+            opt.step()
+            if first is None:
+                first = loss.item()
+        model.eval()
+        with torch.inference_mode():
+            acc = (model(s2_x, s2_doy, None, s1_x, s1_doy).argmax(-1) == y).float().mean()
+        self.assertLess(loss.item(), first)
+        self.assertGreaterEqual(acc.item(), 0.9)
+
+
+class FusionDataTests(unittest.TestCase):
+    def test_collate_fusion_pads_both_streams_independently(self):
+        from data.s1_loader import collate_fusion
+
+        sample_a = (
+            (torch.ones(2, 13), torch.tensor([10, 40])),
+            (torch.ones(5, S1_BANDS), torch.tensor([3, 9, 20, 33, 51])),
+            2,
+            "p0",
+        )
+        sample_b = (
+            (torch.ones(4, 13), torch.tensor([5, 12, 60, 90])),
+            (torch.ones(1, S1_BANDS), torch.tensor([7])),
+            1,
+            "p1",
+        )
+        s2_x, s2_doy, s1_x, s1_doy, y, ids = collate_fusion([sample_a, sample_b])
+
+        self.assertEqual(tuple(s2_x.shape), (2, 4, 13))
+        self.assertEqual(tuple(s2_doy.shape), (2, 4))
+        self.assertEqual(tuple(s1_x.shape), (2, 5, S1_BANDS))
+        self.assertEqual(tuple(s1_doy.shape), (2, 5))
+        self.assertEqual(y.tolist(), [2, 1])
+        self.assertEqual(ids, ["p0", "p1"])
+        self.assertEqual(s2_doy[0, 2:].tolist(), [0, 0])
+        self.assertEqual(s1_doy[1, 1:].tolist(), [0, 0, 0, 0])
+        self.assertEqual(s1_doy.dtype, torch.long)
+
+    def test_placeholder_s1_source_pools_to_nothing(self):
+        import warnings as _warnings
+
+        from data.s1_loader import PlaceholderS1Dataset
+
+        with _warnings.catch_warnings():
+            _warnings.simplefilter("ignore")
+            source = PlaceholderS1Dataset(seq_len=3)
+        s1_x, s1_doy = source.get("any-parcel")
+        self.assertEqual(tuple(s1_x.shape), (3, S1_BANDS))
+        self.assertTrue(torch.equal(s1_x, torch.zeros(3, S1_BANDS)))
+        self.assertEqual(s1_doy.tolist(), [0, 0, 0])
+
+    def test_synthetic_s1_source_is_deterministic_per_id(self):
+        from data.s1_loader import SyntheticS1Dataset
+
+        source = SyntheticS1Dataset()
+        first_x, first_doy = source.get("parcel-42")
+        again_x, again_doy = source.get("parcel-42")
+        other_x, _ = source.get("parcel-99")
+        torch.testing.assert_close(first_x, again_x)
+        torch.testing.assert_close(first_doy, again_doy)
+        self.assertEqual(first_x.shape[1], S1_BANDS)
+        self.assertFalse(
+            first_x.shape == other_x.shape and torch.equal(first_x, other_x)
+        )
 
 
 if __name__ == "__main__":
