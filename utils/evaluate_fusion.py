@@ -42,8 +42,10 @@ from tqdm import tqdm
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEEP_LEARNING_ROOT = PROJECT_ROOT / "models" / "deep-learning"
-sys.path.insert(0, str(PROJECT_ROOT))
+# Project root must come first: models/deep-learning/utils.py (a module) would
+# otherwise shadow the repo-root utils/ package and break `from utils.evaluate`.
 sys.path.insert(0, str(DEEP_LEARNING_ROOT))
+sys.path.insert(0, str(PROJECT_ROOT))
 
 from data.dataset_loader import (  # noqa: E402
     REGIONS,
