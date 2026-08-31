@@ -68,4 +68,10 @@ class TemporalEncoder(nn.Module):
 
         weights = mask.unsqueeze(-1)
         pooled = (h * weights).sum(dim=1) / weights.sum(dim=1).clamp(min=1e-9)
-        return pooled
+
+        # A sequence with no valid timesteps (e.g. an absent modality passed as
+        # all-padding to DualBranchCropClassifier) has undefined attention -
+        # softmax over a fully masked row is NaN. Such a sequence must pool to a
+        # zero vector so callers can treat it as "no contribution".
+        has_valid = mask.any(dim=1, keepdim=True)
+        return torch.where(has_valid, pooled, torch.zeros_like(pooled))
