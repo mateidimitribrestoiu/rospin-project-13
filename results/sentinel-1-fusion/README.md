@@ -54,12 +54,27 @@ python utils/evaluate_fusion.py --model fusion \
 embedding, checkpoint selected on macro-F1), train `frh01`+`frh02`, validate
 `frh03`. Best epoch 8 of 16 (early stopped, patience 8).
 
-| Split | Accuracy | Macro F1 | Val loss |
-|---|---:|---:|---:|
-| `frh03` dev (this model, epoch 8) | 74.42% | 54.62% | 0.797 |
-| `frh03` dev — LSTM epoch 30 (selected) | 76.50% | 55.78% | — |
-| `frh03` dev — LSTM epoch 9 (best loss) | 73.90% | 55.42% | — |
+| Split | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
+|---|---:|---:|---:|---:|
+| `frh03` dev (this model, epoch 8) | 74.42% | — | 54.62% | — |
+| `frh03` dev — LSTM epoch 30 (selected) | 76.50% | 59.24% | 55.78% | 76.50% |
+| `frh03` dev — LSTM epoch 9 (best loss) | 73.90% | 61.47% | 55.42% | 75.49% |
 
-Competitive with the LSTM on the development split and a large jump over the
-old Transformer (whose `frh03` best validation loss was 1.79 vs 0.797 here).
-Held-out `frh04` numbers for this model are not measured yet.
+### `00-s2-temporal-transformer` — held-out `frh04` (2026-08-31)
+
+`evaluate_fusion.py --model temporal --checkpoint temporal_best.pt
+--test-region frh04` over 122,614 parcels.
+
+| Model (frh04 held-out) | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
+|---|---:|---:|---:|---:|
+| Random Forest | 50.23% | 27.26% | 27.70% | 48.94% |
+| Transformer (old) | 51.65% | 43.85% | 36.37% | 55.56% |
+| LSTM | **77.47%** | 58.19% | **55.40%** | **77.50%** |
+| **Temporal Transformer (this model)** | 72.64% | **59.51%** | 54.21% | 74.58% |
+
+Versus the old Transformer: +21.0 pts accuracy, +17.8 pts macro-F1 - the
+day-of-year encoding, input LayerNorm and augmentation account for essentially
+the whole Transformer -> LSTM gap. Versus the LSTM: -4.8 pts accuracy and
+-1.2 pts macro-F1, but +1.3 pts balanced accuracy (best of any model on that
+metric). Dev -> test movement is small (74.4 -> 72.6 acc, macro-F1 flat), so the
+model generalises stably across the region shift.
