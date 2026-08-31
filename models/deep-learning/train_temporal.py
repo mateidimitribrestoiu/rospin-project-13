@@ -244,6 +244,12 @@ def parse_args():
     parser.add_argument("--jitter-std", type=float, default=0.01)
     parser.add_argument("--obs-dropout", type=float, default=0.15)
     parser.add_argument("--no-class-weights", action="store_true")
+    parser.add_argument(
+        "--class-weight-power", type=float, default=1.0,
+        help="Raise the inverse-frequency class weights to this power, then "
+        "renormalise to mean 1. 1.0 = unchanged, 0.5 = softened, 0.0 = uniform. "
+        "Ignored when --no-class-weights is set.",
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
         "--output",
@@ -303,12 +309,18 @@ def main():
         "augment": args.augment,
         "label_smoothing": args.label_smoothing,
         "select_metric": args.select_metric,
+        "no_class_weights": args.no_class_weights,
+        "class_weight_power": args.class_weight_power,
     }
 
     model = TemporalCropClassifier(**config).to(device)
     weight = None
     if not args.no_class_weights:
-        weight = class_weights(train_loader.dataset).to(device)
+        weight = class_weights(train_loader.dataset)
+        if args.class_weight_power != 1.0:
+            weight = weight.pow(args.class_weight_power)
+            weight = weight * (len(weight) / weight.sum())  # renormalise to mean 1
+        weight = weight.to(device)
     criterion = nn.CrossEntropyLoss(
         weight=weight, label_smoothing=args.label_smoothing
     )
@@ -420,6 +432,8 @@ def main():
                         "selection_metric": args.select_metric,
                         "date_embedding": args.date_embedding,
                         "augment": args.augment,
+                        "no_class_weights": args.no_class_weights,
+                        "class_weight_power": args.class_weight_power,
                         "random_seed": args.seed,
                     },
                 },

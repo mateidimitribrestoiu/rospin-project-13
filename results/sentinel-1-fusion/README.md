@@ -25,9 +25,12 @@ Sentinel-2 baselines to beat (held-out `frh04`, from `results/final_report.md`):
 ## Directory layout
 
 - `00-s2-temporal-transformer/` — the improved Sentinel-2 "Plan A" model
-  (`TemporalCropClassifier`, day-of-year encoding). `training_history.json` is
-  the per-epoch dev log; `metrics.json` / `confusion_matrix.*` /
-  `per_class_metrics.csv` are written by `utils/evaluate_fusion.py --model temporal`.
+  (`TemporalCropClassifier`, day-of-year encoding), trained with the default
+  inverse-frequency class weights. `training_history.json` is the per-epoch dev
+  log; `metrics.json` / `confusion_matrix.*` / `per_class_metrics.csv` are
+  written by `utils/evaluate_fusion.py --model temporal`.
+- `00b-s2-temporal-noweights/` — same model, trained with `--no-class-weights`.
+  This is the stronger configuration on the standard metrics (see run log).
 - `01-s1s2-fusion/` — the two-branch `DualBranchCropClassifier`. Populated only
   once aligned Sentinel-1 data exists; until then any run here uses the
   placeholder (zero) S1 source and is equivalent to the S2-only model.
@@ -78,3 +81,23 @@ the whole Transformer -> LSTM gap. Versus the LSTM: -4.8 pts accuracy and
 -1.2 pts macro-F1, but +1.3 pts balanced accuracy (best of any model on that
 metric). Dev -> test movement is small (74.4 -> 72.6 acc, macro-F1 flat), so the
 model generalises stably across the region shift.
+
+### `00b-s2-temporal-noweights` — held-out `frh04` (2026-09-01)
+
+Same recipe with `--no-class-weights` (best epoch 9, dev acc 77.5% / dev
+macro-F1 53.9%).
+
+| Model (frh04 held-out) | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
+|---|---:|---:|---:|---:|
+| LSTM | 77.47% | **58.19%** | 55.40% | 77.50% |
+| Temporal - class-weighted | 72.64% | 59.51% | 54.21% | 74.58% |
+| **Temporal - no class weights** | **79.17%** | 56.61% | **56.45%** | **79.13%** |
+
+The default inverse-frequency weights were bribing the model to over-predict
+`orchards`, routing ~10,800 meadow parcels into it (`orchards` precision 0.027).
+Removing the weights collapses `orchards` (and the 2- and 11-parcel `sunflower`
+/ `nuts` classes) to 0.0 F1, but every well-represented class improves - most
+importantly `permanent meadows` F1 0.47 -> 0.59 (recall 39% -> 63%). Net: the
+model beats the LSTM on accuracy, macro-F1 and weighted-F1, and trails only on
+balanced accuracy. The 6 well-represented classes average **0.847** F1;
+`orchards` F1 was a near-worthless 0.05 even in the weighted run.
