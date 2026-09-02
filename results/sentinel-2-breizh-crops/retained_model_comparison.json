@@ -1,0 +1,66 @@
+{
+  "scope": {
+    "sensor": "Sentinel-2 L1C",
+    "dataset": "BreizhCrops 2017",
+    "evaluation_region": "frh04",
+    "sample_count": 122614,
+    "class_count": 9
+  },
+  "stages": {
+    "original_models": {
+      "train_regions": ["frh01", "frh02"],
+      "development_region": "frh03",
+      "models": {
+        "random_forest": {
+          "accuracy": 0.5022754334741547,
+          "balanced_accuracy": 0.2725703726783103,
+          "macro_f1": 0.27695444914633055,
+          "weighted_f1": 0.4894094201178857
+        },
+        "transformer": {
+          "accuracy": 0.5165070872820395,
+          "balanced_accuracy": 0.438531639885815,
+          "macro_f1": 0.3636522388155143,
+          "weighted_f1": 0.5556278582881519
+        },
+        "lstm": {
+          "accuracy": 0.774674996329946,
+          "balanced_accuracy": 0.5818951902677443,
+          "macro_f1": 0.5540301981515267,
+          "weighted_f1": 0.7749636610534896
+        }
+      }
+    },
+    "final_refits": {
+      "train_regions": ["frh01", "frh02", "frh03"],
+      "models": {
+        "random_forest": {
+          "accuracy": 0.7705400688339015,
+          "balanced_accuracy": 0.5288833545822946,
+          "macro_f1": 0.5313010142161925,
+          "weighted_f1": 0.7546939693418571
+        },
+        "transformer": {
+          "accuracy": 0.7653449035183584,
+          "balanced_accuracy": 0.5830163293372723,
+          "macro_f1": 0.5577103683154596,
+          "weighted_f1": 0.7712048644700419
+        },
+        "lstm": {
+          "accuracy": 0.7906764317288401,
+          "balanced_accuracy": 0.5983107677211937,
+          "macro_f1": 0.5764838070246765,
+          "weighted_f1": 0.7921849903352784
+        }
+      }
+    }
+  },
+  "excluded_runs": [
+    {
+      "model": "transformer",
+      "experiment": "published_hparams_final_refit",
+      "accuracy": 0.7097802861010978,
+      "reason": "Superseded intermediate run; explicitly excluded from retained comparisons."
+    }
+  ]
+}

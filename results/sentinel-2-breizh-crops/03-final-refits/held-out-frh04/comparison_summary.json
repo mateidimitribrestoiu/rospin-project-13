@@ -1,0 +1,30 @@
+{
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "sensor": "Sentinel-2 L1C",
+    "dataset": "BreizhCrops 2017",
+    "sample_count": 122614,
+    "class_count": 9
+  },
+  "models": {
+    "random_forest": {
+      "accuracy": 0.7705400688339015,
+      "balanced_accuracy": 0.5288833545822946,
+      "macro_f1": 0.5313010142161925,
+      "weighted_f1": 0.7546939693418571
+    },
+    "transformer": {
+      "accuracy": 0.7653449035183584,
+      "balanced_accuracy": 0.5830163293372723,
+      "macro_f1": 0.5577103683154596,
+      "weighted_f1": 0.7712048644700419
+    },
+    "lstm": {
+      "accuracy": 0.7906764317288401,
+      "balanced_accuracy": 0.5983107677211937,
+      "macro_f1": 0.5764838070246765,
+      "weighted_f1": 0.7921849903352784
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "model": "transformer_epoch_30",
+  "evaluation": {
+    "region": "frh03",
+    "held_out": false,
+    "purpose": "development checkpoint selection",
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ],
+    "batch_size": 256,
+    "sample_count": 166391
+  },
+  "model_metadata": {
+    "config": {
+      "num_bands": 13,
+      "num_classes": 9,
+      "max_seq_len": 103,
+      "n_embed": 64,
+      "num_heads": 4,
+      "num_layers": 2,
+      "dropout": 0.1
+    },
+    "checkpoint": "transformer_optimized_best_latest.pt",
+    "checkpoint_epoch": 30
+  },
+  "metrics": {
+    "sample_count": 166391,
+    "accuracy": 0.48758045807766043,
+    "balanced_accuracy": 0.36642842673523823,
+    "macro_precision": 0.34188025698852953,
+    "macro_recall": 0.36642842673523823,
+    "macro_f1": 0.2903196708689444,
+    "weighted_precision": 0.6489963361011016,
+    "weighted_recall": 0.48758045807766043,
+    "weighted_f1": 0.5306257398142709
+  }
+}
