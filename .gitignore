@@ -5,4 +5,4 @@ __pycache__/
 *.sys
 data/2017/
 data/*.csv
-*.csv
+*.csvvenv/
