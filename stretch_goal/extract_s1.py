@@ -3,12 +3,14 @@
 This builds the Sentinel-1 side of the S1/S2 ensemble. For each BreizhCrops
 region it takes the parcel polygons (shipped with the dataset), reduces them to
 centroids, and samples ``COPERNICUS/S1_GRD`` VV/VH backscatter (already sigma-0
-in dB) at every 2017 acquisition. Output is a long-format CSV per chunk:
+in dB) at every 2017 acquisition day. Output is a WIDE CSV per chunk: one row
+per parcel, one column per (day, polarisation) -
 
-    id,date,VV,VH
+    id,20170103_VV,20170103_VH,20170109_VV,20170109_VH,...
 
-which Phase 2 pivots into per-parcel ``(s1_x[T,3], s1_doy[T])`` arrays keyed by
-the same parcel ``id`` that ``FusionDataset`` / the S1 source contract use.
+Empty cells = the parcel was outside that day's swath. Phase 2 melts this into
+per-parcel ``(s1_x[T,3], s1_doy[T])`` arrays keyed by the same parcel ``id``
+that ``FusionDataset`` / the S1 source contract use.
 
 Run it on Colab. Authenticate ONCE in a normal cell first:
 
@@ -91,17 +93,42 @@ def report_orbits(aoi: ee.Geometry) -> None:
         print(f"  {p}: {n} images over the region in 2017")
 
 
-def sample_chunk(
-    fc: ee.FeatureCollection, coll: ee.ImageCollection
-) -> ee.FeatureCollection:
-    def sample_image(img):
-        date = img.date().format("YYYY-MM-dd")
-        sampled = img.sampleRegions(
-            collection=fc, scale=10, projection="EPSG:4326", geometries=False
-        )
-        return sampled.map(lambda f: f.set("date", date))
+def stacked_image(coll: ee.ImageCollection) -> ee.Image:
+    """Collapse the S1 collection to ONE image, two bands per acquisition day:
+    ``YYYYMMDD_VV`` and ``YYYYMMDD_VH``. Same-day passes (overlapping tracks) are
+    mosaicked. Sampling one wide image per point avoids the out-of-memory blow-up
+    of ``collection.map(sampleRegions).flatten()``.
+    """
+    days = ee.List(
+        coll.aggregate_array("system:time_start")
+        .map(lambda t: ee.Date(t).format("YYYYMMdd"))
+        .distinct()
+        .sort()
+    )
 
-    return coll.map(sample_image).flatten()
+    def per_day(d):
+        d = ee.String(d)
+        start = ee.Date.parse("YYYYMMdd", d)
+        img = coll.filterDate(start, start.advance(1, "day")).mosaic()
+        return img.select(["VV", "VH"]).rename([d.cat("_VV"), d.cat("_VH")])
+
+    stacked = ee.ImageCollection(days.map(per_day)).toBands()
+    # toBands() prefixes every band with "<index>_"; strip it back to YYYYMMDD_*
+    names = stacked.bandNames()
+    clean = names.map(lambda b: ee.String(b).replace("^[0-9]+_", ""))
+    return stacked.rename(clean)
+
+
+def sample_chunk(
+    fc: ee.FeatureCollection, image: ee.Image, tile_scale: float
+) -> ee.FeatureCollection:
+    return image.sampleRegions(
+        collection=fc,
+        scale=10,
+        projection="EPSG:4326",
+        tileScale=tile_scale,
+        geometries=False,
+    )
 
 
 def main() -> None:
@@ -111,10 +138,12 @@ def main() -> None:
     parser.add_argument("--project", required=True, help="Earth Engine project id")
     parser.add_argument("--data-root", default=str(PROJECT_ROOT / "data"))
     parser.add_argument("--drive-folder", default="s1_export")
-    parser.add_argument("--chunk-size", type=int, default=20000)
+    parser.add_argument("--chunk-size", type=int, default=8000)
     parser.add_argument("--start-chunk", type=int, default=0)
+    parser.add_argument("--tile-scale", type=float, default=16,
+                        help="sampleRegions tileScale; higher = less memory, slower.")
     parser.add_argument(
-        "--orbit", default="DESCENDING",
+        "--orbit", default="ASCENDING",
         choices=["ASCENDING", "DESCENDING", "BOTH"],
         help="Keep one orbit pass consistent across ALL regions.",
     )
@@ -141,9 +170,12 @@ def main() -> None:
     tasks = []
     for c in range(args.start_chunk, n_chunks):
         lo, hi = c * args.chunk_size, min((c + 1) * args.chunk_size, n)
-        fc = to_feature_collection(points.iloc[lo:hi])
-        coll = s1_collection(aoi, args.orbit)
-        table = sample_chunk(fc, coll)
+        chunk = points.iloc[lo:hi]
+        fc = to_feature_collection(chunk)
+        chunk_aoi = ee.Geometry.Rectangle(list(chunk.total_bounds)).buffer(1000)
+        coll = s1_collection(chunk_aoi, args.orbit)
+        image = stacked_image(coll)
+        table = sample_chunk(fc, image, args.tile_scale)
         desc = f"s1_{args.region}_{c:03d}"
         task = ee.batch.Export.table.toDrive(
             collection=table,
@@ -151,7 +183,6 @@ def main() -> None:
             folder=args.drive_folder,
             fileNamePrefix=desc,
             fileFormat="CSV",
-            selectors=["id", "date", "VV", "VH"],
         )
         task.start()
         tasks.append((desc, task))
