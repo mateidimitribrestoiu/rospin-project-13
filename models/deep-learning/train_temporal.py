@@ -134,11 +134,11 @@ def run_epoch_doy(
     return total_loss / total, correct / total, macro_f1
 
 
-def preload_dataset_doy(loader, max_seq_len, device, description):
+def preload_dataset_doy(loader, max_seq_len, device, description, num_bands=NUM_BANDS):
     """Materialise a doy-aware dataset once as contiguous device tensors."""
     sample_count = len(loader.dataset)
     x_all = torch.empty(
-        (sample_count, max_seq_len, NUM_BANDS), dtype=torch.float32, device=device
+        (sample_count, max_seq_len, num_bands), dtype=torch.float32, device=device
     )
     doy_all = torch.zeros(
         (sample_count, max_seq_len), dtype=torch.long, device=device
@@ -210,7 +210,12 @@ def run_preloaded_epoch_doy(
 # --------------------------------------------------------------------------- #
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-root", default="./data")
+    parser.add_argument("--data-root", default="./data",
+                        help="BreizhCrops root for --modality s2; the directory "
+                        "holding s1_<region>.npz for --modality s1.")
+    parser.add_argument("--modality", choices=("s2", "s1"), default="s2",
+                        help="s2 = 13-band BreizhCrops reflectance (default); "
+                        "s1 = 3-channel Sentinel-1 (VV, VH, VH-VV) in dB.")
     parser.add_argument("--train-regions", nargs="+", default=["frh01", "frh02"])
     parser.add_argument("--val-region", default="frh03")
     parser.add_argument("--epochs", type=int, default=40)
@@ -276,21 +281,36 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("Using device:", device)
 
-    train_loader, val_loader = get_regional_dataloaders_doy(
-        train_regions=args.train_regions,
-        val_region=args.val_region,
-        root=args.data_root,
-        batch_size=args.batch_size,
-        num_workers=args.num_workers,
-        pin_memory=device.type == "cuda",
-        prefetch_factor=args.prefetch_factor,
-    )
+    if args.modality == "s1":
+        from data.s1_loader import S1_NUM_BANDS, get_regional_dataloaders_s1
+
+        num_bands = S1_NUM_BANDS
+        train_loader, val_loader = get_regional_dataloaders_s1(
+            train_regions=args.train_regions,
+            val_region=args.val_region,
+            root=args.data_root,
+            batch_size=args.batch_size,
+            num_workers=args.num_workers,
+            pin_memory=device.type == "cuda",
+            prefetch_factor=args.prefetch_factor,
+        )
+    else:
+        num_bands = NUM_BANDS
+        train_loader, val_loader = get_regional_dataloaders_doy(
+            train_regions=args.train_regions,
+            val_region=args.val_region,
+            root=args.data_root,
+            batch_size=args.batch_size,
+            num_workers=args.num_workers,
+            pin_memory=device.type == "cuda",
+            prefetch_factor=args.prefetch_factor,
+        )
     num_classes = train_loader.dataset.nclasses
     max_seq_len = max(
         train_loader.dataset.maxseqlength, val_loader.dataset.maxseqlength
     )
     config = {
-        "num_bands": NUM_BANDS,
+        "num_bands": num_bands,
         "num_classes": num_classes,
         "n_embed": args.n_embed,
         "num_heads": args.num_heads,
@@ -300,6 +320,7 @@ def main():
     }
     run_signature = {
         "config": config,
+        "modality": args.modality,
         "train_regions": list(args.train_regions),
         "validation_region": args.val_region,
         "random_seed": args.seed,
@@ -371,10 +392,10 @@ def main():
             num_workers=0, pin_memory=True,
         )
         train_tensors = preload_dataset_doy(
-            preload_train_loader, max_seq_len, device, "Preloading train"
+            preload_train_loader, max_seq_len, device, "Preloading train", num_bands
         )
         val_tensors = preload_dataset_doy(
-            val_loader, max_seq_len, device, "Preloading validation"
+            val_loader, max_seq_len, device, "Preloading validation", num_bands
         )
         preloaded = train_tensors, val_tensors
         allocated = torch.cuda.memory_allocated() / 1024**3
@@ -423,6 +444,7 @@ def main():
                     "config": config,
                     "metadata": {
                         "model_type": "temporal_transformer",
+                        "modality": args.modality,
                         "train_regions": args.train_regions,
                         "validation_region": args.val_region,
                         "best_epoch": epoch,

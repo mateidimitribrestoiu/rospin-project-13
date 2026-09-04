@@ -32,6 +32,8 @@ from __future__ import annotations
 
 import hashlib
 import warnings
+from collections.abc import Sequence
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -160,3 +162,145 @@ def collate_fusion(batch):
     s1_x, s1_doy = _pad_doy_stream(*zip(*s1_pairs))
     y = torch.as_tensor(labels, dtype=torch.long)
     return s2_x, s2_doy, s1_x, s1_doy, y, list(parcel_ids)
+
+
+# --------------------------------------------------------------------------- #
+# Real Sentinel-1 data: the .npz files written by stretch_goal/build_s1_dataset.py
+#
+# These mirror the day-of-year Sentinel-2 path in data/dataset_loader.py closely
+# enough that models/deep-learning/train_temporal.py can train on Sentinel-1 by
+# swapping only the dataloader factory: batches are the same
+# ``(x, doy, y, ids)`` 4-tuple, just with 3 channels instead of 13.
+# --------------------------------------------------------------------------- #
+import pandas as pd  # noqa: E402
+from torch.utils.data import ConcatDataset, DataLoader  # noqa: E402
+
+from data.dataset_loader import collate_with_doy  # noqa: E402
+
+S1_NUM_BANDS = 3
+NUM_CLASSES = 9
+
+
+class S1RegionDataset(Dataset):
+    """One region's Sentinel-1 series, loaded from ``s1_<region>.npz``.
+
+    Items are ``((s1_x[T, 3], s1_doy[T]), classid, parcel_id)`` - the same shape
+    :func:`data.dataset_loader.collate_with_doy` expects. Channels are
+    ``(VV, VH, VH - VV)`` in dB.
+
+    It also exposes ``nclasses``, ``maxseqlength`` and ``index`` so the existing
+    training helpers (``class_weights``, the preload path) work unchanged.
+    """
+
+    def __init__(self, path: str | Path, region: str | None = None):
+        data = np.load(Path(path))
+        self.ids = data["ids"]
+        self.classids = data["classids"]
+        self.offsets = data["offsets"]
+        self.doy = data["doy"]
+        self.vv = data["vv"]
+        self.vh = data["vh"]
+        self.region = region or Path(path).stem.replace("s1_", "")
+
+        lengths = np.diff(self.offsets)
+        self.maxseqlength = int(lengths.max())
+        self.nclasses = NUM_CLASSES
+        self.index = pd.DataFrame(
+            {
+                "id": self.ids,
+                "classid": self.classids,
+                "region": self.region,
+                "sequencelength": lengths,
+            }
+        )
+
+    def __len__(self) -> int:
+        return len(self.ids)
+
+    def __getitem__(self, i: int):
+        lo, hi = self.offsets[i], self.offsets[i + 1]
+        vv = self.vv[lo:hi]
+        vh = self.vh[lo:hi]
+        x = torch.from_numpy(np.stack([vv, vh, vh - vv], axis=1))
+        doy = torch.from_numpy(self.doy[lo:hi].astype(np.int64))
+        return (x, doy), int(self.classids[i]), str(self.ids[i])
+
+
+def make_s1_dataset(regions: Sequence[str], root: str) -> Dataset:
+    """One region, or several concatenated with BreizhCrops-like metadata."""
+    if not regions:
+        raise ValueError("At least one region is required.")
+    datasets = [
+        S1RegionDataset(Path(root) / f"s1_{region}.npz", region) for region in regions
+    ]
+    if len(datasets) == 1:
+        return datasets[0]
+    combined = ConcatDataset(datasets)
+    combined.nclasses = NUM_CLASSES
+    combined.maxseqlength = max(d.maxseqlength for d in datasets)
+    combined.index = pd.concat([d.index for d in datasets], ignore_index=True)
+    combined.regions = list(regions)
+    return combined
+
+
+def make_s1_dataloader(
+    dataset,
+    batch_size: int = 256,
+    shuffle: bool = False,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
+) -> DataLoader:
+    generator = torch.Generator().manual_seed(42)
+    options = {}
+    if num_workers > 0:
+        options.update(persistent_workers=True, prefetch_factor=prefetch_factor)
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        collate_fn=collate_with_doy,
+        num_workers=num_workers,
+        generator=generator,
+        pin_memory=pin_memory,
+        **options,
+    )
+
+
+def get_regional_dataloaders_s1(
+    train_regions: Sequence[str],
+    val_region: str,
+    root: str,
+    batch_size: int = 256,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
+):
+    """Sentinel-1 counterpart of ``get_regional_dataloaders_doy``.
+
+    ``root`` is the directory holding the ``s1_<region>.npz`` files.
+    """
+    train_loader = make_s1_dataloader(
+        make_s1_dataset(train_regions, root),
+        batch_size=batch_size, shuffle=True, num_workers=num_workers,
+        pin_memory=pin_memory, prefetch_factor=prefetch_factor,
+    )
+    val_loader = make_s1_dataloader(
+        make_s1_dataset([val_region], root),
+        batch_size=batch_size, shuffle=False, num_workers=num_workers,
+        pin_memory=pin_memory, prefetch_factor=prefetch_factor,
+    )
+    return train_loader, val_loader
+
+
+def get_evaluation_dataloader_s1(
+    root: str,
+    region: str,
+    batch_size: int = 256,
+    num_workers: int = 0,
+) -> DataLoader:
+    """Deterministic Sentinel-1 loader for a held-out evaluation region."""
+    return make_s1_dataloader(
+        make_s1_dataset([region], root),
+        batch_size=batch_size, shuffle=False, num_workers=num_workers,
+    )
