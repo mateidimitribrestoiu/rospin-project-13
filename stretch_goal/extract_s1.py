@@ -179,6 +179,9 @@ def main() -> None:
                         help="Keep one orbit pass consistent across ALL regions.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Only report parcel count and per-orbit image count.")
+    parser.add_argument("--no-wait", action="store_true",
+                        help="Submit the tasks and exit immediately instead of "
+                        "polling. Use when queueing several regions in one cell.")
     parser.add_argument("--test", type=int, metavar="N", default=0,
                         help="Synchronously sample the first N sorted parcels and "
                         "print real rows. Costs almost nothing. Do this first.")
@@ -253,7 +256,10 @@ def main() -> None:
         print(f"  started {desc}  ({len(chunk):,} parcels)")
 
     print(f"\n[{args.region}] {len(tasks)} export tasks queued. Safe to disconnect "
-          "now - they run server-side. Poll (Ctrl-C to stop):")
+          "now - they run server-side.")
+    if args.no_wait:
+        return
+    print("Polling (Ctrl-C to stop):")
     try:
         while True:
             states = [t.status().get("state") for _, t in tasks]
