@@ -1,32 +1,37 @@
 """Extract per-parcel Sentinel-1 GRD time series for the BreizhCrops parcels.
 
-This builds the Sentinel-1 side of the S1/S2 ensemble. For each BreizhCrops
-region it takes the parcel polygons (shipped with the dataset), reduces them to
-centroids, and samples ``COPERNICUS/S1_GRD`` VV/VH backscatter (already sigma-0
-in dB) at every 2017 acquisition day. Output is a WIDE CSV per chunk: one row
-per parcel, one column per (day, polarisation) -
+Builds the Sentinel-1 side of the S1/S2 ensemble. For each BreizhCrops region it
+takes the parcel polygons (shipped with the dataset), reduces them to centroids,
+**spatially sorts** them (Morton order) so each export chunk covers a compact
+area, and samples ``COPERNICUS/S1_GRD`` VV/VH backscatter (sigma-0 in dB) at
+every 2017 acquisition that covers the point.
 
-    id,20170103_VV,20170103_VH,20170109_VV,20170109_VH,...
+Output: a LONG CSV per chunk -
 
-Empty cells = the parcel was outside that day's swath. Phase 2 melts this into
-per-parcel ``(s1_x[T,3], s1_doy[T])`` arrays keyed by the same parcel ``id``
-that ``FusionDataset`` / the S1 source contract use.
+    id,date,VV,VH
 
-Run it on Colab. Authenticate ONCE in a normal cell first:
+Phase 2 pivots this into per-parcel ``(s1_x[T,3], s1_doy[T])`` arrays keyed by
+the same parcel ``id`` that ``FusionDataset`` / the S1 source contract use.
+
+Workflow on Colab
+-----------------
+Authenticate once in a normal cell:
 
     import ee
     ee.Authenticate()
     ee.Initialize(project="YOUR_PROJECT_ID")
 
-then run this per region:
+**Always --test first** (cheap, synchronous, prints real rows):
 
-    !python stretch_goal/extract_s1.py --region frh03 --project YOUR_PROJECT_ID \
-        --drive-folder s1_export
+    !python stretch_goal/extract_s1.py --region frh04 --project YOUR_ID --test 200
 
-Exports land in Google Drive under ``--drive-folder``. Download that folder and
-point Phase 2 at it. Re-running skips chunks whose task already succeeded is NOT
-automatic - if a run dies, note which chunk indices finished and pass
-``--start-chunk N``.
+Only if that prints sensible VV/VH numbers, run the real export:
+
+    !python stretch_goal/extract_s1.py --region frh04 --project YOUR_ID \
+        --orbit ASCENDING --drive-folder s1_export
+
+Exports land in Google Drive under ``--drive-folder`` (one CSV per chunk). If a
+run dies, note which chunk indices finished and pass ``--start-chunk N``.
 """
 
 from __future__ import annotations
@@ -40,11 +45,42 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 import ee  # noqa: E402
+import numpy as np  # noqa: E402
 import geopandas as gpd  # noqa: E402
 from breizhcrops import BreizhCrops  # noqa: E402
 
 S1_START = "2017-01-01"
 S1_END = "2018-01-01"
+
+
+def grid_chunks(points: gpd.GeoDataFrame, target: int) -> list[gpd.GeoDataFrame]:
+    """Split parcels into spatially COMPACT chunks via a coarse grid.
+
+    Chunking by row order (or even by Morton/Z-order, which jumps across
+    quadrant boundaries) gives chunks scattered over the whole region, so Earth
+    Engine ends up computing Sentinel-1 over the entire region for every single
+    chunk - that is what made the first attempts so expensive. Binning by grid
+    cell bounds every chunk to one cell (~18 km across for a 3,000 target),
+    which is what keeps each export task cheap.
+    """
+    x = points.geometry.x.to_numpy()
+    y = points.geometry.y.to_numpy()
+    n = len(points)
+    side = max(1, int(np.ceil(np.sqrt(np.ceil(n / target)))))
+    xi = np.clip(((x - x.min()) / (np.ptp(x) + 1e-9) * side).astype(int), 0, side - 1)
+    yi = np.clip(((y - y.min()) / (np.ptp(y) + 1e-9) * side).astype(int), 0, side - 1)
+    cell = yi * side + xi
+
+    order = np.argsort(cell, kind="stable")
+    cells = cell[order]
+    chunks, start = [], 0
+    for i in range(1, len(cells) + 1):
+        if i == len(cells) or cells[i] != cells[start]:
+            group = order[start:i]
+            for k in range(0, len(group), target):  # split an over-full cell
+                chunks.append(points.iloc[group[k : k + target]])
+            start = i
+    return chunks
 
 
 def parcel_centroids(region: str, data_root: str) -> gpd.GeoDataFrame:
@@ -53,20 +89,17 @@ def parcel_centroids(region: str, data_root: str) -> gpd.GeoDataFrame:
     gdf = gdf.set_geometry("geometry")
     if gdf.crs is None:
         gdf = gdf.set_crs(2154)  # Lambert-93, the BreizhCrops shapefile CRS
-    gdf = gdf.to_crs(4326)
-    # centroid in the projected CRS is more correct than in lat/lon
-    cent = gdf.to_crs(2154).geometry.centroid.to_crs(4326)
-    out = gpd.GeoDataFrame(
-        {"id": gdf["id"].astype("int64").values}, geometry=cent.values, crs=4326
-    )
-    return out
+    cent = gdf.geometry.centroid  # centroid in the projected CRS, then to lat/lon
+    return gpd.GeoDataFrame(
+        {"id": gdf["id"].astype("int64").values},
+        geometry=cent.values,
+        crs=2154,
+    ).to_crs(4326)
 
 
 def to_feature_collection(points: gpd.GeoDataFrame) -> ee.FeatureCollection:
     feats = [
-        ee.Feature(
-            ee.Geometry.Point([geom.x, geom.y]), {"id": int(pid)}
-        )
+        ee.Feature(ee.Geometry.Point([geom.x, geom.y]), {"id": int(pid)})
         for pid, geom in zip(points["id"], points.geometry)
     ]
     return ee.FeatureCollection(feats)
@@ -93,42 +126,25 @@ def report_orbits(aoi: ee.Geometry) -> None:
         print(f"  {p}: {n} images over the region in 2017")
 
 
-def stacked_image(coll: ee.ImageCollection) -> ee.Image:
-    """Collapse the S1 collection to ONE image, two bands per acquisition day:
-    ``YYYYMMDD_VV`` and ``YYYYMMDD_VH``. Same-day passes (overlapping tracks) are
-    mosaicked. Sampling one wide image per point avoids the out-of-memory blow-up
-    of ``collection.map(sampleRegions).flatten()``.
-    """
-    days = ee.List(
-        coll.aggregate_array("system:time_start")
-        .map(lambda t: ee.Date(t).format("YYYYMMdd"))
-        .distinct()
-        .sort()
-    )
-
-    def per_day(d):
-        d = ee.String(d)
-        start = ee.Date.parse("YYYYMMdd", d)
-        img = coll.filterDate(start, start.advance(1, "day")).mosaic()
-        return img.select(["VV", "VH"]).rename([d.cat("_VV"), d.cat("_VH")])
-
-    stacked = ee.ImageCollection(days.map(per_day)).toBands()
-    # toBands() prefixes every band with "<index>_"; strip it back to YYYYMMDD_*
-    names = stacked.bandNames()
-    clean = names.map(lambda b: ee.String(b).replace("^[0-9]+_", ""))
-    return stacked.rename(clean)
-
-
-def sample_chunk(
-    fc: ee.FeatureCollection, image: ee.Image, tile_scale: float
+def timeseries_table(
+    fc: ee.FeatureCollection, coll: ee.ImageCollection, tile_scale: float
 ) -> ee.FeatureCollection:
-    return image.sampleRegions(
-        collection=fc,
-        scale=10,
-        projection="EPSG:4326",
-        tileScale=tile_scale,
-        geometries=False,
-    )
+    """Long-format `(id, date, VV, VH)` rows: one per (parcel, covering image)."""
+
+    def per_image(img):
+        date = img.date().format("YYYY-MM-dd")
+        return img.reduceRegions(
+            collection=fc,
+            reducer=ee.Reducer.first(),
+            scale=10,
+            tileScale=tile_scale,
+        ).map(lambda f: f.set("date", date))
+
+    return coll.map(per_image).flatten().filter(ee.Filter.notNull(["VV", "VH"]))
+
+
+def chunk_aoi(chunk: gpd.GeoDataFrame) -> ee.Geometry:
+    return ee.Geometry.Rectangle(list(chunk.total_bounds)).buffer(2000)
 
 
 def main() -> None:
@@ -138,17 +154,20 @@ def main() -> None:
     parser.add_argument("--project", required=True, help="Earth Engine project id")
     parser.add_argument("--data-root", default=str(PROJECT_ROOT / "data"))
     parser.add_argument("--drive-folder", default="s1_export")
-    parser.add_argument("--chunk-size", type=int, default=8000)
+    parser.add_argument("--chunk-size", type=int, default=3000)
     parser.add_argument("--start-chunk", type=int, default=0)
-    parser.add_argument("--tile-scale", type=float, default=16,
-                        help="sampleRegions tileScale; higher = less memory, slower.")
-    parser.add_argument(
-        "--orbit", default="ASCENDING",
-        choices=["ASCENDING", "DESCENDING", "BOTH"],
-        help="Keep one orbit pass consistent across ALL regions.",
-    )
+    parser.add_argument("--max-chunks", type=int, default=0, metavar="N",
+                        help="Launch at most N chunks. Use --max-chunks 1 first to "
+                        "measure real EECU cost before committing the whole region.")
+    parser.add_argument("--tile-scale", type=float, default=8)
+    parser.add_argument("--orbit", default="ASCENDING",
+                        choices=["ASCENDING", "DESCENDING", "BOTH"],
+                        help="Keep one orbit pass consistent across ALL regions.")
     parser.add_argument("--dry-run", action="store_true",
                         help="Only report parcel count and per-orbit image count.")
+    parser.add_argument("--test", type=int, metavar="N", default=0,
+                        help="Synchronously sample the first N sorted parcels and "
+                        "print real rows. Costs almost nothing. Do this first.")
     args = parser.parse_args()
 
     ee.Initialize(project=args.project)
@@ -163,19 +182,44 @@ def main() -> None:
     if args.dry_run:
         return
 
-    n_chunks = (n + args.chunk_size - 1) // args.chunk_size
-    print(f"[{args.region}] {n_chunks} chunks of up to {args.chunk_size}; "
-          f"orbit={args.orbit}; starting at chunk {args.start_chunk}")
+    chunks = grid_chunks(points, args.chunk_size)
+    spans = [max(np.ptp(c.geometry.x) * 74, np.ptp(c.geometry.y) * 111) for c in chunks]
+    print(f"[{args.region}] {len(chunks)} grid chunks "
+          f"(<= {args.chunk_size} parcels, <= {max(spans):.0f} km across)")
+
+    if args.test:
+        head = chunks[0].iloc[: args.test]
+        table = timeseries_table(
+            to_feature_collection(head),
+            s1_collection(chunk_aoi(head), args.orbit),
+            args.tile_scale,
+        )
+        rows = table.limit(25).getInfo()["features"]
+        total = table.size().getInfo()
+        print(f"\n--- {len(rows)} of {total} rows for {len(head)} parcels "
+              f"({total / max(len(head), 1):.1f} observations per parcel) ---")
+        for r in rows:
+            p = r["properties"]
+            print(f"  id={p['id']}  {p['date']}  "
+                  f"VV={p['VV']:.2f}  VH={p['VH']:.2f}")
+        print("\nSane values look like VV -6..-16 dB and VH a few dB lower.")
+        print("If so, rerun without --test to launch the real export.")
+        return
+
+    last = len(chunks)
+    if args.max_chunks:
+        last = min(last, args.start_chunk + args.max_chunks)
+    print(f"[{args.region}] orbit={args.orbit}; launching chunks "
+          f"{args.start_chunk}..{last - 1} of {len(chunks)}")
 
     tasks = []
-    for c in range(args.start_chunk, n_chunks):
-        lo, hi = c * args.chunk_size, min((c + 1) * args.chunk_size, n)
-        chunk = points.iloc[lo:hi]
-        fc = to_feature_collection(chunk)
-        chunk_aoi = ee.Geometry.Rectangle(list(chunk.total_bounds)).buffer(1000)
-        coll = s1_collection(chunk_aoi, args.orbit)
-        image = stacked_image(coll)
-        table = sample_chunk(fc, image, args.tile_scale)
+    for c in range(args.start_chunk, last):
+        chunk = chunks[c]
+        table = timeseries_table(
+            to_feature_collection(chunk),
+            s1_collection(chunk_aoi(chunk), args.orbit),
+            args.tile_scale,
+        )
         desc = f"s1_{args.region}_{c:03d}"
         task = ee.batch.Export.table.toDrive(
             collection=table,
@@ -183,15 +227,14 @@ def main() -> None:
             folder=args.drive_folder,
             fileNamePrefix=desc,
             fileFormat="CSV",
+            selectors=["id", "date", "VV", "VH"],
         )
         task.start()
         tasks.append((desc, task))
-        print(f"  started {desc}  (parcels {lo:,}-{hi:,})")
+        print(f"  started {desc}  ({len(chunk):,} parcels)")
 
-    print(f"\n[{args.region}] {len(tasks)} export tasks queued. Monitor with:")
-    print("  import ee; ee.Initialize(project=...); "
-          "[ (t['description'], t['state']) for t in ee.batch.Task.list()[:20] ]")
-    print("Poll here (Ctrl-C to stop; tasks keep running server-side):")
+    print(f"\n[{args.region}] {len(tasks)} export tasks queued. Safe to disconnect "
+          "now - they run server-side. Poll (Ctrl-C to stop):")
     try:
         while True:
             states = [t.status().get("state") for _, t in tasks]
