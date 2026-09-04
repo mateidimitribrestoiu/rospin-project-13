@@ -127,7 +127,10 @@ def report_orbits(aoi: ee.Geometry) -> None:
 
 
 def timeseries_table(
-    fc: ee.FeatureCollection, coll: ee.ImageCollection, tile_scale: float
+    fc: ee.FeatureCollection,
+    coll: ee.ImageCollection,
+    tile_scale: float,
+    scale: float,
 ) -> ee.FeatureCollection:
     """Long-format `(id, date, VV, VH)` rows: one per (parcel, covering image)."""
 
@@ -136,7 +139,7 @@ def timeseries_table(
         return img.reduceRegions(
             collection=fc,
             reducer=ee.Reducer.first(),
-            scale=10,
+            scale=scale,
             tileScale=tile_scale,
         ).map(lambda f: f.set("date", date))
 
@@ -159,7 +162,18 @@ def main() -> None:
     parser.add_argument("--max-chunks", type=int, default=0, metavar="N",
                         help="Launch at most N chunks. Use --max-chunks 1 first to "
                         "measure real EECU cost before committing the whole region.")
-    parser.add_argument("--tile-scale", type=float, default=8)
+    parser.add_argument("--tile-scale", type=float, default=1,
+                        help="reduceRegions tileScale. >1 uses SMALLER tiles: it "
+                        "avoids out-of-memory but multiplies tiling overhead, so "
+                        "keep it at 1 unless a chunk actually fails.")
+    parser.add_argument("--scale", type=float, default=20,
+                        help="Sampling scale in metres. S1 GRD is 10 m native, but "
+                        "parcels are far larger than 20-30 m, so a coarser scale "
+                        "reads far fewer pixels for essentially the same value.")
+    parser.add_argument("--subsample", type=int, default=0, metavar="N",
+                        help="Randomly keep only N parcels of the region (seed 42). "
+                        "Cost scales with parcel count; a stratified subsample still "
+                        "trains and evaluates a valid model.")
     parser.add_argument("--orbit", default="ASCENDING",
                         choices=["ASCENDING", "DESCENDING", "BOTH"],
                         help="Keep one orbit pass consistent across ALL regions.")
@@ -174,6 +188,9 @@ def main() -> None:
 
     print(f"[{args.region}] loading parcel centroids ...")
     points = parcel_centroids(args.region, args.data_root)
+    if args.subsample and args.subsample < len(points):
+        points = points.sample(n=args.subsample, random_state=42).reset_index(drop=True)
+        print(f"[{args.region}] subsampled to {len(points):,} parcels (seed 42)")
     n = len(points)
     aoi = ee.Geometry.Rectangle(list(points.total_bounds))
     print(f"[{args.region}] {n:,} parcels; bbox {list(points.total_bounds)}")
@@ -193,6 +210,7 @@ def main() -> None:
             to_feature_collection(head),
             s1_collection(chunk_aoi(head), args.orbit),
             args.tile_scale,
+            args.scale,
         )
         rows = table.limit(25).getInfo()["features"]
         total = table.size().getInfo()
@@ -219,6 +237,7 @@ def main() -> None:
             to_feature_collection(chunk),
             s1_collection(chunk_aoi(chunk), args.orbit),
             args.tile_scale,
+            args.scale,
         )
         desc = f"s1_{args.region}_{c:03d}"
         task = ee.batch.Export.table.toDrive(
