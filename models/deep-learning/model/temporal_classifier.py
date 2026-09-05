@@ -24,6 +24,7 @@ class TemporalCropClassifier(nn.Module):
         num_layers: int,
         dropout: float = 0.1,
         date_embedding: str = "learned",
+        input_norm: str = "layer",
     ):
         super().__init__()
         self.encoder = TemporalEncoder(
@@ -33,6 +34,7 @@ class TemporalCropClassifier(nn.Module):
             num_layers=num_layers,
             dropout=dropout,
             date_embedding=date_embedding,
+            input_norm=input_norm,
         )
         self.head = nn.Linear(n_embed, num_classes)
 

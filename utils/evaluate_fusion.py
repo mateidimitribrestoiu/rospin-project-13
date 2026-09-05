@@ -90,10 +90,20 @@ def parse_args():
         default=None,
         help="Sub-directory under --output-dir; defaults per model.",
     )
+    parser.add_argument(
+        "--modality", choices=("s2", "s1"), default="s2",
+        help="--model temporal only: s2 reads BreizhCrops from --data-root, "
+        "s1 reads s1_<region>.npz from --data-root.",
+    )
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--max-batches", type=int, default=None)
     parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
+    parser.add_argument(
+        "--dump-probs", metavar="PATH", default=None,
+        help="Also write per-parcel softmax probabilities to this .npz "
+        "(ids, y_true, probs). Needed to blend two models.",
+    )
     parser.add_argument(
         "--s1-source",
         choices=("placeholder", "synthetic"),
@@ -136,6 +146,15 @@ def build_s1_source(name, seq_len):
 
 def make_loader(model_choice, args):
     if model_choice == "temporal":
+        if getattr(args, "modality", "s2") == "s1":
+            from data.s1_loader import get_evaluation_dataloader_s1
+
+            return get_evaluation_dataloader_s1(
+                root=args.data_root,
+                region=args.test_region,
+                batch_size=args.batch_size,
+                num_workers=args.num_workers,
+            )
         return get_evaluation_dataloader_doy(
             root=args.data_root,
             batch_size=args.batch_size,
@@ -165,8 +184,9 @@ def base_dataset(loader):
     return getattr(dataset, "s2_dataset", dataset)
 
 
-def predict_all(model, loader, model_choice, device, max_batches=None):
-    labels, parcel_ids, preds = [], [], []
+def predict_all(model, loader, model_choice, device, max_batches=None,
+                keep_probs=False):
+    labels, parcel_ids, preds, probs = [], [], [], []
     with torch.inference_mode():
         progress = tqdm(loader, desc="Held-out evaluation", unit="batch")
         for batch_index, batch in enumerate(progress):
@@ -185,11 +205,16 @@ def predict_all(model, loader, model_choice, device, max_batches=None):
                     s1_doy.to(device),
                 )
             preds.append(logits.argmax(dim=-1).cpu().numpy())
+            if keep_probs:
+                probs.append(
+                    torch.softmax(logits.float(), dim=-1).cpu().numpy()
+                )
             labels.append(y.numpy())
             parcel_ids.extend(ids)
     if not labels:
         raise ValueError("Evaluation produced no batches.")
-    return np.concatenate(labels), np.concatenate(preds), parcel_ids
+    stacked = np.concatenate(probs) if keep_probs else None
+    return np.concatenate(labels), np.concatenate(preds), parcel_ids, stacked
 
 
 def main():
@@ -203,11 +228,24 @@ def main():
     loader = make_loader(args.model, args)
     class_names = get_class_names(base_dataset(loader))
 
-    y_true, y_pred, parcel_ids = predict_all(
-        model, loader, args.model, device, args.max_batches
+    y_true, y_pred, parcel_ids, probs = predict_all(
+        model, loader, args.model, device, args.max_batches,
+        keep_probs=args.dump_probs is not None,
     )
     if len(parcel_ids) != len(y_true):
         raise RuntimeError("Parcel IDs and labels became misaligned.")
+
+    if args.dump_probs is not None:
+        dump_path = Path(args.dump_probs)
+        dump_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            dump_path,
+            ids=np.array(parcel_ids, dtype=np.int64),
+            y_true=y_true,
+            probs=probs.astype(np.float32),
+            class_names=np.array(class_names),
+        )
+        print(f"Wrote per-parcel probabilities to {dump_path} {probs.shape}")
 
     evaluation_metadata = {
         "region": args.test_region,
@@ -217,6 +255,8 @@ def main():
         "max_batches": args.max_batches,
         "sample_count": int(len(y_true)),
     }
+    if args.model == "temporal":
+        evaluation_metadata["modality"] = args.modality
     if args.model == "fusion":
         evaluation_metadata["s1_source"] = args.s1_source
 

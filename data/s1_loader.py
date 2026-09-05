@@ -180,6 +180,20 @@ from data.dataset_loader import collate_with_doy  # noqa: E402
 S1_NUM_BANDS = 3
 NUM_CLASSES = 9
 
+# BreizhCrops class names in classid order, so the Sentinel-1 datasets expose the
+# same (classid, classname) metadata the evaluators read off a BreizhCrops index.
+CLASS_NAMES = [
+    "barley", "wheat", "rapeseed", "corn", "sunflower",
+    "orchards", "nuts", "permanent meadows", "temporary meadows",
+]
+
+# Per-channel standardisation for (VV, VH, VH-VV) in dB, from the observed range
+# of the extracted data. Applied in the dataset because the Sentinel-1 encoder
+# runs with input_norm="none": a LayerNorm across only three channels would
+# remove the absolute backscatter level, which is the phenology signal.
+S1_CHANNEL_MEAN = np.array([-13.5, -20.5, -7.0], dtype=np.float32)
+S1_CHANNEL_STD = np.array([3.5, 3.5, 2.5], dtype=np.float32)
+
 
 class S1RegionDataset(Dataset):
     """One region's Sentinel-1 series, loaded from ``s1_<region>.npz``.
@@ -192,8 +206,10 @@ class S1RegionDataset(Dataset):
     training helpers (``class_weights``, the preload path) work unchanged.
     """
 
-    def __init__(self, path: str | Path, region: str | None = None):
+    def __init__(self, path: str | Path, region: str | None = None,
+                 standardise: bool = True):
         data = np.load(Path(path))
+        self.standardise = standardise
         self.ids = data["ids"]
         self.classids = data["classids"]
         self.offsets = data["offsets"]
@@ -209,6 +225,7 @@ class S1RegionDataset(Dataset):
             {
                 "id": self.ids,
                 "classid": self.classids,
+                "classname": [CLASS_NAMES[c] for c in self.classids],
                 "region": self.region,
                 "sequencelength": lengths,
             }
@@ -221,9 +238,11 @@ class S1RegionDataset(Dataset):
         lo, hi = self.offsets[i], self.offsets[i + 1]
         vv = self.vv[lo:hi]
         vh = self.vh[lo:hi]
-        x = torch.from_numpy(np.stack([vv, vh, vh - vv], axis=1))
+        x = np.stack([vv, vh, vh - vv], axis=1)
+        if self.standardise:
+            x = (x - S1_CHANNEL_MEAN) / S1_CHANNEL_STD
         doy = torch.from_numpy(self.doy[lo:hi].astype(np.int64))
-        return (x, doy), int(self.classids[i]), str(self.ids[i])
+        return (torch.from_numpy(x), doy), int(self.classids[i]), str(self.ids[i])
 
 
 def make_s1_dataset(regions: Sequence[str], root: str) -> Dataset:

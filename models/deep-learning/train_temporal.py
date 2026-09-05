@@ -317,6 +317,9 @@ def main():
         "num_layers": args.num_layers,
         "dropout": args.dropout,
         "date_embedding": args.date_embedding,
+        # Sentinel-1 has only 3 channels and is standardised per channel in the
+        # dataset; a LayerNorm across them would erase the backscatter level.
+        "input_norm": "none" if args.modality == "s1" else "layer",
     }
     run_signature = {
         "config": config,
