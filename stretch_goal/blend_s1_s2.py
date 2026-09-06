@@ -33,8 +33,10 @@ import numpy as np
 from sklearn.metrics import accuracy_score, f1_score
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT))
+# Project root must come first: models/deep-learning/utils.py (a module) would
+# otherwise shadow the repo-root utils/ package and break `from utils.evaluate`.
 sys.path.insert(0, str(PROJECT_ROOT / "models" / "deep-learning"))
+sys.path.insert(0, str(PROJECT_ROOT))
 
 from utils.evaluate import save_model_results  # noqa: E402
 
