@@ -231,6 +231,12 @@ def parse_args():
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=256)
+    parser.add_argument(
+        "--preload-batch-size",
+        type=int,
+        default=1024,
+        help="I/O-only batch size used while copying datasets to the GPU.",
+    )
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--prefetch-factor", type=int, default=2)
     parser.add_argument("--amp", action="store_true")
@@ -374,6 +380,7 @@ def main():
         "final_refit": args.final_refit,
         "random_seed": args.seed,
         "batch_size": args.batch_size,
+        "preload_batch_size": args.preload_batch_size,
         "epochs": args.epochs,
         "learning_rate": args.learning_rate,
         "weight_decay": args.weight_decay,
@@ -446,7 +453,7 @@ def main():
         if device.type != "cuda":
             raise ValueError("--preload-device requires a CUDA device.")
         preload_train_loader = make_dataset_dataloader_with_doy(
-            train_loader.dataset, batch_size=args.batch_size, shuffle=False,
+            train_loader.dataset, batch_size=args.preload_batch_size, shuffle=False,
             num_workers=0, pin_memory=True,
         )
         train_tensors = preload_dataset_doy(
