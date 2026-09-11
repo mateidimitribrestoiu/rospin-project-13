@@ -35,9 +35,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from data.dataset_loader import (  # noqa: E402
     NUM_BANDS,
+    full_sequence_transform_with_doy,
     get_regional_dataloaders_doy,
     make_dataset_dataloader_with_doy,
-    valid_timestep_mask,
+    make_multi_region_dataset,
 )
 from model import TemporalCropClassifier  # noqa: E402
 from train import class_weights, set_seed  # noqa: E402  (side-effect-free helpers)
@@ -80,7 +81,10 @@ def _step(model, x, doy, y, criterion, optimizer, scaler, device, augment):
     x = x.to(device, non_blocking=True)
     doy = doy.to(device, non_blocking=True)
     y = y.to(device, non_blocking=True)
-    mask = valid_timestep_mask(x).to(dtype=x.dtype)
+    # Day-of-year zero is the padding contract. Real standardized observations
+    # can legitimately have values that sum to zero, so values must not define
+    # sequence validity.
+    mask = doy.ne(0).to(dtype=x.dtype)
     training = optimizer is not None
     if training and augment is not None:
         x, doy, mask = augment_batch(x, doy, mask, *augment)
@@ -218,6 +222,12 @@ def parse_args():
                         "s1 = 3-channel Sentinel-1 (VV, VH, VH-VV) in dB.")
     parser.add_argument("--train-regions", nargs="+", default=["frh01", "frh02"])
     parser.add_argument("--val-region", default="frh03")
+    parser.add_argument(
+        "--final-refit",
+        action="store_true",
+        help="Train for exactly --epochs on all --train-regions with no validation "
+        "or early stopping. Use only after configuration/epoch selection.",
+    )
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--patience", type=int, default=8)
     parser.add_argument("--batch-size", type=int, default=256)
@@ -277,38 +287,73 @@ def is_improvement(metric, value, best):
 
 def main():
     args = parse_args()
+    if args.final_refit and "frh04" in args.train_regions:
+        raise ValueError("frh04 is the test region and cannot be used for final refitting")
     set_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print("Using device:", device)
 
     if args.modality == "s1":
-        from data.s1_loader import S1_NUM_BANDS, get_regional_dataloaders_s1
+        from data.s1_loader import (
+            S1_NUM_BANDS,
+            get_regional_dataloaders_s1,
+            make_s1_dataloader,
+            make_s1_dataset,
+        )
 
         num_bands = S1_NUM_BANDS
-        train_loader, val_loader = get_regional_dataloaders_s1(
-            train_regions=args.train_regions,
-            val_region=args.val_region,
-            root=args.data_root,
-            batch_size=args.batch_size,
-            num_workers=args.num_workers,
-            pin_memory=device.type == "cuda",
-            prefetch_factor=args.prefetch_factor,
-        )
+        if args.final_refit:
+            train_dataset = make_s1_dataset(args.train_regions, args.data_root)
+            train_loader = make_s1_dataloader(
+                train_dataset,
+                batch_size=args.batch_size,
+                shuffle=True,
+                num_workers=args.num_workers,
+                pin_memory=device.type == "cuda",
+                prefetch_factor=args.prefetch_factor,
+            )
+            val_loader = None
+        else:
+            train_loader, val_loader = get_regional_dataloaders_s1(
+                train_regions=args.train_regions,
+                val_region=args.val_region,
+                root=args.data_root,
+                batch_size=args.batch_size,
+                num_workers=args.num_workers,
+                pin_memory=device.type == "cuda",
+                prefetch_factor=args.prefetch_factor,
+            )
     else:
         num_bands = NUM_BANDS
-        train_loader, val_loader = get_regional_dataloaders_doy(
-            train_regions=args.train_regions,
-            val_region=args.val_region,
-            root=args.data_root,
-            batch_size=args.batch_size,
-            num_workers=args.num_workers,
-            pin_memory=device.type == "cuda",
-            prefetch_factor=args.prefetch_factor,
-        )
+        if args.final_refit:
+            train_dataset = make_multi_region_dataset(
+                args.train_regions,
+                root=args.data_root,
+                transform=full_sequence_transform_with_doy,
+            )
+            train_loader = make_dataset_dataloader_with_doy(
+                train_dataset,
+                batch_size=args.batch_size,
+                shuffle=True,
+                num_workers=args.num_workers,
+                pin_memory=device.type == "cuda",
+                prefetch_factor=args.prefetch_factor,
+            )
+            val_loader = None
+        else:
+            train_loader, val_loader = get_regional_dataloaders_doy(
+                train_regions=args.train_regions,
+                val_region=args.val_region,
+                root=args.data_root,
+                batch_size=args.batch_size,
+                num_workers=args.num_workers,
+                pin_memory=device.type == "cuda",
+                prefetch_factor=args.prefetch_factor,
+            )
     num_classes = train_loader.dataset.nclasses
-    max_seq_len = max(
-        train_loader.dataset.maxseqlength, val_loader.dataset.maxseqlength
-    )
+    max_seq_len = train_loader.dataset.maxseqlength
+    if val_loader is not None:
+        max_seq_len = max(max_seq_len, val_loader.dataset.maxseqlength)
     config = {
         "num_bands": num_bands,
         "num_classes": num_classes,
@@ -326,11 +371,17 @@ def main():
         "modality": args.modality,
         "train_regions": list(args.train_regions),
         "validation_region": args.val_region,
+        "final_refit": args.final_refit,
         "random_seed": args.seed,
         "batch_size": args.batch_size,
+        "epochs": args.epochs,
+        "learning_rate": args.learning_rate,
+        "weight_decay": args.weight_decay,
         "amp": args.amp,
         "preload_device": args.preload_device,
         "augment": args.augment,
+        "jitter_std": args.jitter_std,
+        "obs_dropout": args.obs_dropout,
         "label_smoothing": args.label_smoothing,
         "select_metric": args.select_metric,
         "no_class_weights": args.no_class_weights,
@@ -376,17 +427,21 @@ def main():
         if checkpoint.get("scaler_state"):
             scaler.load_state_dict(checkpoint["scaler_state"])
         history = checkpoint["history"]
-        best_metric = checkpoint["best_metric"]
-        epochs_without_improvement = checkpoint["epochs_without_improvement"]
+        best_metric = checkpoint.get("best_metric", best_metric)
+        epochs_without_improvement = checkpoint.get("epochs_without_improvement", 0)
         start_epoch = checkpoint["epoch"] + 1
         print(f"Resuming after epoch {checkpoint['epoch']} from {latest_output}")
 
-    print(
-        f"Training parcels: {len(train_loader.dataset):,}; "
-        f"validation parcels: {len(val_loader.dataset):,}; max length: {max_seq_len}"
+    protocol = "fixed-epoch final refit" if args.final_refit else "development"
+    message = (
+        f"Protocol: {protocol}; training parcels: {len(train_loader.dataset):,}; "
+        f"max length: {max_seq_len}"
     )
+    if val_loader is not None:
+        message += f"; validation parcels: {len(val_loader.dataset):,}"
+    print(message)
 
-    preloaded = None
+    train_tensors = val_tensors = None
     if args.preload_device:
         if device.type != "cuda":
             raise ValueError("--preload-device requires a CUDA device.")
@@ -397,15 +452,72 @@ def main():
         train_tensors = preload_dataset_doy(
             preload_train_loader, max_seq_len, device, "Preloading train", num_bands
         )
-        val_tensors = preload_dataset_doy(
-            val_loader, max_seq_len, device, "Preloading validation", num_bands
-        )
-        preloaded = train_tensors, val_tensors
+        if val_loader is not None:
+            val_tensors = preload_dataset_doy(
+                val_loader, max_seq_len, device, "Preloading validation", num_bands
+            )
         allocated = torch.cuda.memory_allocated() / 1024**3
         print(f"Preloaded datasets on GPU; allocated memory: {allocated:.2f} GiB")
 
     for epoch in range(start_epoch, args.epochs + 1):
-        if preloaded is None:
+        if args.final_refit:
+            if train_tensors is None:
+                train_loss, train_acc, _ = run_epoch_doy(
+                    model, train_loader, criterion, device, optimizer, scaler,
+                    f"Final refit epoch {epoch}", augment=augment,
+                )
+            else:
+                train_loss, train_acc, _ = run_preloaded_epoch_doy(
+                    model, train_tensors, args.batch_size, criterion, device,
+                    optimizer, scaler, f"Final refit epoch {epoch}", augment=augment,
+                )
+            scheduler.step()
+            row = {
+                "epoch": epoch,
+                "train_loss": train_loss,
+                "train_accuracy": train_acc,
+                "learning_rate": optimizer.param_groups[0]["lr"],
+            }
+            history.append(row)
+            print(json.dumps(row))
+            payload = {
+                "model_state": model.state_dict(),
+                "config": config,
+                "metadata": {
+                    "model_type": "temporal_transformer",
+                    "modality": args.modality,
+                    "experiment": f"{args.modality}_temporal_final_refit",
+                    "train_regions": list(args.train_regions),
+                    "validation_region": None,
+                    "fixed_epochs": args.epochs,
+                    "completed_epoch": epoch,
+                    "learning_rate": args.learning_rate,
+                    "weight_decay": args.weight_decay,
+                    "date_embedding": args.date_embedding,
+                    "augment": args.augment,
+                    "jitter_std": args.jitter_std,
+                    "obs_dropout": args.obs_dropout,
+                    "no_class_weights": args.no_class_weights,
+                    "class_weight_power": args.class_weight_power,
+                    "random_seed": args.seed,
+                },
+            }
+            torch.save(payload, output)
+            torch.save(
+                {
+                    **payload,
+                    "epoch": epoch,
+                    "optimizer_state": optimizer.state_dict(),
+                    "scheduler_state": scheduler.state_dict(),
+                    "scaler_state": scaler.state_dict(),
+                    "history": history,
+                    "run_signature": run_signature,
+                },
+                latest_output,
+            )
+            continue
+
+        if train_tensors is None:
             train_loss, train_acc, _ = run_epoch_doy(
                 model, train_loader, criterion, device, optimizer, scaler,
                 f"Epoch {epoch} train", augment=augment,
@@ -416,11 +528,11 @@ def main():
             )
         else:
             train_loss, train_acc, _ = run_preloaded_epoch_doy(
-                model, preloaded[0], args.batch_size, criterion, device,
+                model, train_tensors, args.batch_size, criterion, device,
                 optimizer, scaler, f"Epoch {epoch} train", augment=augment,
             )
             val_loss, val_acc, val_macro_f1 = run_preloaded_epoch_doy(
-                model, preloaded[1], args.batch_size, criterion, device,
+                model, val_tensors, args.batch_size, criterion, device,
                 scaler=scaler, description=f"Epoch {epoch} val",
                 collect_predictions=True,
             )
@@ -489,7 +601,8 @@ def main():
 
     history_path = output.with_name(f"{output.stem}_history.json")
     history_path.write_text(json.dumps(history, indent=2), encoding="utf-8")
-    print("Saved best checkpoint to", output)
+    label = "fixed-epoch final-refit checkpoint" if args.final_refit else "best checkpoint"
+    print(f"Saved {label} to", output)
 
 
 if __name__ == "__main__":

@@ -135,12 +135,14 @@ and fall of that level is the phenology signal.
 
 | Held-out `frh04` | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
 |---|---:|---:|---:|---:|
-| LSTM (previous best) | 77.47% | 58.19% | 55.40% | 77.50% |
+| LSTM (original H01+H02 model) | 77.47% | 58.19% | 55.40% | 77.50% |
+| LSTM (H01+H02+H03 final refit) | 79.07% | **59.83%** | **57.65%** | **79.22%** |
 | S2 temporal (`00b`) | 79.17% | 56.61% | 56.45% | 79.13% |
 | **S1 temporal (radar only)** | 76.83% | 55.54% | 55.88% | 76.76% |
 
-A radar-only model reaches 76.8% accuracy and **beats the LSTM on macro-F1**
-(55.88 vs 55.40) without ever seeing an optical band. Its macro-precision
+A radar-only model reaches 76.8% accuracy and beats the original development
+LSTM on macro-F1 (55.88 vs 55.40), but not the later final-refit LSTM (57.65).
+Its macro-precision
 (0.618) is well above the S2 model's (0.564) - it is confident about different
 parcels, which is what makes the ensemble below worth building.
 
@@ -151,8 +153,8 @@ per-parcel class probabilities are mixed,
 
     p = alpha * p_s2 + (1 - alpha) * p_s1
 
-`alpha` was swept on the development region `frh03` and **frozen before `frh04`
-was touched**. The macro-F1 optimum was `alpha = 0.48`; the accuracy optimum was
+`alpha` was swept on the development region `frh03` and frozen before this
+particular ensemble was evaluated on `frh04`. The macro-F1 optimum was `alpha = 0.48`; the accuracy optimum was
 `alpha = 0.50`, so the choice is insensitive to the selection metric.
 
 | Held-out `frh04` | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
@@ -160,16 +162,17 @@ was touched**. The macro-F1 optimum was `alpha = 0.48`; the accuracy optimum was
 | Random Forest | 50.23% | 27.26% | 27.70% | 48.94% |
 | Transformer (old) | 51.65% | 43.85% | 36.37% | 55.56% |
 | LSTM | 77.47% | **58.19%** | 55.40% | 77.50% |
+| LSTM final refit | 79.07% | **59.83%** | **57.65%** | 79.22% |
 | S2 temporal (`00b`) | 79.17% | 56.61% | 56.45% | 79.13% |
 | S1 temporal | 76.83% | 55.54% | 55.88% | 76.76% |
 | **S1 + S2 ensemble** | **80.18%** | 57.40% | **57.15%** | **79.94%** |
 
-The ensemble is the strongest model in the project on accuracy, macro-F1 and
-weighted-F1: **+2.7 points of accuracy over the LSTM**, +1.0 over the best
-single model. `alpha = 0.48` means the two sensors contribute almost equally,
-which is the clearest evidence that radar carries information the optical bands
-do not. The development optimum (78.4%) and the held-out result (80.2%) agree,
-so the gain is not a tuning artefact. The LSTM still leads on balanced accuracy.
+The ensemble is the strongest current artifact on accuracy and weighted-F1. It
+is +1.12 percentage points in accuracy over the final-refit LSTM, but lower by
+0.50 points in macro-F1 and 2.43 points in balanced accuracy. Alpha is affected
+by component calibration, so `alpha = 0.48` is not evidence that the sensors are
+equally informative. Since H04 has now been inspected in multiple experiments,
+subsequent comparisons must be described as exploratory.
 
 #### Where the gain comes from - and where it does not
 

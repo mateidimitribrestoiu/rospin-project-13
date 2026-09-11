@@ -80,6 +80,18 @@ class TemporalEncoderTests(unittest.TestCase):
             padded = clf(x_padded, doy_padded)
         torch.testing.assert_close(base, padded, rtol=1e-4, atol=1e-4)
 
+    def test_fully_padded_row_has_finite_backward_gradients(self):
+        encoder = self._model()
+        x = torch.randn(2, 4, 4)
+        doy = torch.tensor([[10, 20, 30, 40], [0, 0, 0, 0]])
+        pooled = encoder(x, doy)
+        self.assertTrue(torch.isfinite(pooled).all())
+        torch.testing.assert_close(pooled[1], torch.zeros_like(pooled[1]))
+        pooled.sum().backward()
+        for parameter in encoder.parameters():
+            if parameter.grad is not None:
+                self.assertTrue(torch.isfinite(parameter.grad).all())
+
     def test_classifier_logits_shape(self):
         clf = TemporalCropClassifier(
             num_bands=13, num_classes=9, n_embed=32, num_heads=4,
@@ -315,6 +327,39 @@ class ProbabilityBlendTests(unittest.TestCase):
         rows = sweep(probs, probs, np.array([0, 1]), step=0.3)
         self.assertEqual(rows[0]["alpha"], 0.0)
         self.assertEqual(rows[-1]["alpha"], 1.0)
+
+
+def test_fixed_epoch_s1_refit_runs_without_validation(tmp_path, monkeypatch):
+    region_path = tmp_path / "s1_frh01.npz"
+    np.savez_compressed(
+        region_path,
+        ids=np.array([101, 102]),
+        classids=np.array([0, 1]),
+        offsets=np.array([0, 2, 4]),
+        doy=np.array([10, 30, 20, 40]),
+        vv=np.array([-12.0, -11.0, -14.0, -13.0], dtype=np.float32),
+        vh=np.array([-19.0, -18.0, -21.0, -20.0], dtype=np.float32),
+    )
+    output = tmp_path / "final.pt"
+    from train_temporal import main as train_temporal_main
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "train_temporal.py", "--final-refit", "--modality", "s1",
+            "--data-root", str(tmp_path), "--train-regions", "frh01",
+            "--epochs", "1", "--batch-size", "2", "--n-embed", "8",
+            "--num-heads", "2", "--num-layers", "1", "--no-class-weights",
+            "--output", str(output),
+        ],
+    )
+    train_temporal_main()
+    checkpoint = torch.load(output, map_location="cpu")
+    self_metadata = checkpoint["metadata"]
+    assert self_metadata["validation_region"] is None
+    assert self_metadata["train_regions"] == ["frh01"]
+    assert self_metadata["fixed_epochs"] == 1
 
 
 if __name__ == "__main__":
