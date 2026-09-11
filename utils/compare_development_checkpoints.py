@@ -83,7 +83,7 @@ def main():
         num_workers=args.num_workers,
     )
     class_names = get_class_names(loader.dataset)
-    y_true, predictions, parcel_ids = predict_all(loader, None, models, device)
+    y_true, predictions, parcel_ids, _ = predict_all(loader, None, models, device)
     evaluation_metadata = {
         "region": "frh03",
         "held_out": False,
