@@ -19,6 +19,8 @@ venv/
 !results/sentinel-2-breizh-crops/00-initial-frh03/early-season-frh03/per_class_f1_by_fraction.csv
 !results/sentinel-2-breizh-crops/04-final-refit-early-season/metrics_by_fraction.csv
 !results/sentinel-2-breizh-crops/04-final-refit-early-season/per_class_metrics_by_fraction.csv
+!results/sentinel-1-fusion/*/confusion_matrix.csv
+!results/sentinel-1-fusion/*/per_class_metrics.csv
 .venv
 
 # Local integration-smoke outputs are intentionally not report artifacts.

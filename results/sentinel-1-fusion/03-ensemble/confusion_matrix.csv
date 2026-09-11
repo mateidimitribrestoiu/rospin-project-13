@@ -1,0 +1,10 @@
+,barley,wheat,rapeseed,corn,sunflower,orchards,nuts,permanent meadows,temporary meadows
+barley,5689,77,4,38,0,0,0,37,133
+wheat,172,16499,5,52,0,0,0,93,172
+rapeseed,20,8,3144,14,0,0,0,14,36
+corn,44,74,9,30374,0,0,0,279,553
+sunflower,0,0,0,0,0,0,0,2,0
+orchards,3,12,0,7,0,2,0,413,116
+nuts,0,0,0,1,0,0,0,8,2
+permanent meadows,62,233,22,400,0,0,0,15411,9989
+temporary meadows,157,381,60,772,0,1,0,9822,27198

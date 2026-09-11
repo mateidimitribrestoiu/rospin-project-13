@@ -282,8 +282,179 @@ def get_numpy_data_from_loader(dataloader, max_batches=None):
     return np.concatenate(features), np.concatenate(labels), parcel_ids
 
 
+# ---------------------------------------------------------------------------
+# Day-of-year aware loading (additive; used by the temporal Transformer and the
+# S1/S2 fusion model). Nothing above this line is modified: the Random Forest,
+# the LSTM, evaluate.py, and final_refit.py keep using the functions as before.
+#
+# BreizhCrops L1C raw column layout (before any transform), from
+# SELECTED_BANDS["L1C"] in the breizhcrops package:
+#   0..12  -> B1 B2 B3 B4 B5 B6 B7 B8 B8A B9 B10 B11 B12   (the 13 bands)
+#   13..15 -> QA10 QA20 QA60
+#   16     -> doa  (acquisition date as int64 nanoseconds since the epoch)
+# ---------------------------------------------------------------------------
+
+L1C_DOA_COLUMN = 16
+
+
+def day_of_year_from_doa(doa_ns: np.ndarray) -> np.ndarray:
+    """Convert BreizhCrops ``doa`` (int64 ns since epoch) to day-of-year 1..366."""
+    dates = doa_ns.astype("int64").astype("datetime64[ns]").astype("datetime64[D]")
+    year_start = dates.astype("datetime64[Y]").astype("datetime64[D]")
+    return (dates - year_start).astype(np.int64) + 1
+
+
+def full_sequence_transform_with_doy(x: np.ndarray):
+    """Like ``full_sequence_transform`` but also return the acquisition day-of-year.
+
+    Returns a ``(reflectance, doy)`` tuple:
+      * ``reflectance`` – float32 tensor ``[T, 13]`` (same values as
+        ``full_sequence_transform``)
+      * ``doy`` – int64 tensor ``[T]`` with values in ``1..366``; ``0`` is left
+        free as the padding sentinel for :func:`collate_with_doy`.
+    """
+    if x.shape[1] <= L1C_DOA_COLUMN:
+        raise ValueError(
+            f"Expected the raw BreizhCrops L1C array to have at least "
+            f"{L1C_DOA_COLUMN + 1} columns (including 'doa'); got shape {x.shape}. "
+            "Day-of-year loading needs the untrimmed L1C sample."
+        )
+    reflectance = x[:, :13].astype(np.float32, copy=False) * 1e-4
+    doy = day_of_year_from_doa(x[:, L1C_DOA_COLUMN])
+    return torch.from_numpy(reflectance), torch.from_numpy(doy)
+
+
+def collate_with_doy(batch):
+    """Pad a batch of ``((reflectance, doy), label, id)`` samples.
+
+    Reflectance is zero-padded (matching :func:`collate_variable_sequences`) and
+    day-of-year is padded with ``0`` so a learned ``Embedding(..., padding_idx=0)``
+    maps padded steps to a zero vector.
+    """
+    samples, labels, parcel_ids = zip(*batch)
+    sequences = [torch.as_tensor(s[0], dtype=torch.float32) for s in samples]
+    doys = [torch.as_tensor(s[1], dtype=torch.long) for s in samples]
+    x_padded = torch.nn.utils.rnn.pad_sequence(
+        sequences, batch_first=True, padding_value=0.0
+    )
+    doy_padded = torch.nn.utils.rnn.pad_sequence(
+        doys, batch_first=True, padding_value=0
+    )
+    y = torch.as_tensor(labels, dtype=torch.long)
+    return x_padded, doy_padded, y, list(parcel_ids)
+
+
+def make_dataset_dataloader_with_doy(
+    dataset,
+    batch_size: int = 64,
+    shuffle: bool = False,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
+) -> DataLoader:
+    """``make_dataset_dataloader`` with the day-of-year collate function."""
+    generator = torch.Generator().manual_seed(42)
+    options = {}
+    if num_workers > 0:
+        options.update(persistent_workers=True, prefetch_factor=prefetch_factor)
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        collate_fn=collate_with_doy,
+        num_workers=num_workers,
+        generator=generator,
+        pin_memory=pin_memory,
+        **options,
+    )
+
+
+def make_dataloader_with_doy(
+    region: str,
+    root: str = "./data",
+    batch_size: int = 64,
+    shuffle: bool = False,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
+) -> DataLoader:
+    dataset = make_dataset(
+        region=region, root=root, transform=full_sequence_transform_with_doy
+    )
+    return make_dataset_dataloader_with_doy(
+        dataset, batch_size, shuffle, num_workers, pin_memory, prefetch_factor
+    )
+
+
+def make_multi_region_dataloader_with_doy(
+    regions: Sequence[str],
+    root: str = "./data",
+    batch_size: int = 64,
+    shuffle: bool = False,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
+) -> DataLoader:
+    dataset = make_multi_region_dataset(
+        regions, root=root, transform=full_sequence_transform_with_doy
+    )
+    return make_dataset_dataloader_with_doy(
+        dataset, batch_size, shuffle, num_workers, pin_memory, prefetch_factor
+    )
+
+
+def get_regional_dataloaders_doy(
+    train_regions: Sequence[str],
+    val_region: str,
+    root: str = "./data",
+    batch_size: int = 32,
+    num_workers: int = 0,
+    pin_memory: bool = False,
+    prefetch_factor: int = 2,
+):
+    """Day-of-year aware counterpart of :func:`get_regional_dataloaders`."""
+    train_loader = make_multi_region_dataloader_with_doy(
+        train_regions,
+        root=root,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        prefetch_factor=prefetch_factor,
+    )
+    val_loader = make_dataloader_with_doy(
+        val_region,
+        root=root,
+        batch_size=batch_size,
+        shuffle=False,
+        num_workers=num_workers,
+        pin_memory=pin_memory,
+        prefetch_factor=prefetch_factor,
+    )
+    return train_loader, val_loader
+
+
+def get_evaluation_dataloader_doy(
+    root: str = "./data",
+    batch_size: int = 64,
+    num_workers: int = 0,
+    region: str = REGIONS["test"],
+) -> DataLoader:
+    """Deterministic day-of-year aware loader for a held-out evaluation region."""
+    return make_dataloader_with_doy(
+        region, root, batch_size, shuffle=False, num_workers=num_workers
+    )
+
+
 if __name__ == "__main__":
     train_loader, val_loader = get_breizhcrops_dataloaders(batch_size=16)
     x_batch, y_batch, ids = next(iter(train_loader))
     print("train batch:", x_batch.shape, y_batch.shape, len(ids))
     print("validation parcels:", len(val_loader.dataset))
+
+    doy_train, _ = get_regional_dataloaders_doy(
+        train_regions=["frh01"], val_region="frh02", batch_size=16
+    )
+    x_b, doy_b, y_b, ids_b = next(iter(doy_train))
+    print("doy batch:", x_b.shape, doy_b.shape, y_b.shape, len(ids_b))
+    print("doy range:", int(doy_b[doy_b > 0].min()), int(doy_b.max()))
