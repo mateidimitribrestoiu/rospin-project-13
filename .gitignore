@@ -34,3 +34,4 @@ models/rf_baseline.pkl
 Thumbs.db
 .idea/
 .vscode/
+venv/
