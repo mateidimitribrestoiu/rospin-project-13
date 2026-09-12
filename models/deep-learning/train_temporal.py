@@ -230,6 +230,12 @@ def parse_args():
     )
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--patience", type=int, default=8)
+    parser.add_argument(
+        "--no-early-stopping",
+        action="store_true",
+        help="Run every requested development epoch while still saving the best "
+        "validation checkpoint. Final refits already always run fixed epochs.",
+    )
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument(
         "--preload-batch-size",
@@ -382,6 +388,7 @@ def main():
         "batch_size": args.batch_size,
         "preload_batch_size": args.preload_batch_size,
         "epochs": args.epochs,
+        "no_early_stopping": args.no_early_stopping,
         "learning_rate": args.learning_rate,
         "weight_decay": args.weight_decay,
         "amp": args.amp,
@@ -602,7 +609,8 @@ def main():
             latest_output,
         )
 
-        if epochs_without_improvement >= args.patience:
+        if (not args.no_early_stopping
+                and epochs_without_improvement >= args.patience):
             print(f"Early stopping after {epoch} epochs.")
             break
 
