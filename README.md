@@ -166,6 +166,26 @@ and the first fraction at which each model reaches 80%, 90%, and 95% of its
 full-season performance. Random Forest prefixes are interpolated using only
 observations available at the cutoff; later acquisitions are never inspected.
 
+The final Sentinel-1/Sentinel-2 combinations have a separate frozen-combiner
+early-season evaluator. It retains the first 10%, 20%, ..., 100% of each
+sensor's chronological acquisitions independently, reruns the two frozen base
+models, and applies the H03-selected scalar alphas and logistic-stacker
+coefficients unchanged on H04:
+
+```powershell
+python stretch_goal\early_season_fusion.py `
+  --s2-model .\checkpoints\lstm_proven_final_refit.pt `
+  --s1-model .\checkpoints\s1_temporal_final_refit_30ep.pt `
+  --s2-data-root .\data --s1-data-root .\data\s1_dataset `
+  --macro-alpha-config .\results\final-lstm-s1-ensemble\alpha_sweep.json `
+  --accuracy-alpha-config .\results\final-lstm-s1-ensemble-accuracy\alpha_sweep.json `
+  --stacker-config .\results\final-lstm-s1-stacking\stacking_search.json `
+  --output-dir .\results\early-season-fusion --device cuda
+```
+
+This is an inference-only deployment diagnostic. It does not select a new
+weight at each H04 fraction and does not use H04 to tune the fusion.
+
 ## Reliability checks
 
 Run the evaluation reliability tests with:

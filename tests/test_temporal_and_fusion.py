@@ -25,6 +25,10 @@ from model.temporal_classifier import TemporalCropClassifier  # noqa: E402
 from model.fusion_classifier import DualBranchCropClassifier, S1_BANDS  # noqa: E402
 from stretch_goal.blend_s1_s2 import load_pair, sweep  # noqa: E402
 from stretch_goal.stack_s1_s2 import stacking_features  # noqa: E402
+from stretch_goal.early_season_fusion import (  # noqa: E402
+    padded_prefix_batch,
+    stacker_probabilities,
+)
 
 
 class DateEmbeddingTests(unittest.TestCase):
@@ -337,6 +341,35 @@ class ProbabilityBlendTests(unittest.TestCase):
         self.assertTrue(np.isfinite(features).all())
         np.testing.assert_allclose(features[:, :2].mean(axis=1), 0.0, atol=1e-6)
         np.testing.assert_allclose(features[:, 2:].mean(axis=1), 0.0, atol=1e-6)
+
+    def test_early_season_prefix_masks_future_s1_observations(self):
+        x = torch.tensor([
+            [[1.0, 2.0], [3.0, 4.0], [50.0, 60.0], [70.0, 80.0]],
+            [[5.0, 6.0], [90.0, 100.0], [0.0, 0.0], [0.0, 0.0]],
+        ])
+        doy = torch.tensor([[10, 20, 30, 40], [15, 25, 0, 0]])
+        prefix_x, prefix_doy, mask = padded_prefix_batch(x, doy, 0.5)
+        self.assertEqual(tuple(prefix_x.shape), (2, 2, 2))
+        self.assertEqual(prefix_doy.tolist(), [[10, 20], [15, 0]])
+        self.assertEqual(mask.tolist(), [[1.0, 1.0], [1.0, 0.0]])
+        self.assertEqual(prefix_x[1, 1].tolist(), [0.0, 0.0])
+
+    def test_saved_stacker_math_returns_normalized_class_probabilities(self):
+        s2 = np.array([[0.8, 0.2], [0.4, 0.6]], dtype=np.float32)
+        s1 = np.array([[0.7, 0.3], [0.1, 0.9]], dtype=np.float32)
+        configuration = {
+            "scaler_mean": [0.0, 0.0, 0.0, 0.0],
+            "scaler_scale": [1.0, 1.0, 1.0, 1.0],
+            "coefficients": [[1.0, -1.0, 1.0, -1.0],
+                             [-1.0, 1.0, -1.0, 1.0]],
+            "intercept": [0.0, 0.0],
+            "classes": [0, 1],
+        }
+        probabilities, classes = stacker_probabilities(s2, s1, configuration)
+        self.assertEqual(probabilities.shape, (2, 2))
+        np.testing.assert_allclose(probabilities.sum(axis=1), 1.0)
+        self.assertEqual(classes.tolist(), [0, 1])
+        self.assertEqual(probabilities.argmax(axis=1).tolist(), [0, 1])
 
 
 def test_fixed_epoch_s1_refit_runs_without_validation(tmp_path, monkeypatch):
