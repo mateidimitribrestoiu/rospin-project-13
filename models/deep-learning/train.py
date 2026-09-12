@@ -166,6 +166,7 @@ def parse_args():
         help="Load the complete train/validation split into device memory once.",
     )
     parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--weight-decay", type=float, default=1e-4)
     parser.add_argument("--n-embed", type=int, default=64)
     parser.add_argument("--num-heads", type=int, default=4)
     parser.add_argument("--num-layers", type=int, default=2)
@@ -209,7 +210,7 @@ def main():
         "num_layers": args.num_layers,
         "dropout": args.dropout,
     }
-    run_signature = {
+    legacy_run_signature = {
         "config": config,
         "train_regions": list(args.train_regions),
         "validation_region": args.val_region,
@@ -218,9 +219,18 @@ def main():
         "amp": args.amp,
         "preload_device": args.preload_device,
     }
+    run_signature = {
+        **legacy_run_signature,
+        "learning_rate": args.learning_rate,
+        "weight_decay": args.weight_decay,
+    }
     model = CropClassifier(**config).to(device)
     criterion = nn.CrossEntropyLoss(weight=class_weights(train_loader.dataset).to(device))
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=1e-4)
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=args.learning_rate,
+        weight_decay=args.weight_decay,
+    )
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=args.epochs)
     scaler = torch.amp.GradScaler("cuda", enabled=args.amp and device.type == "cuda")
 
@@ -233,7 +243,13 @@ def main():
     start_epoch = 1
     if args.resume and latest_output.exists():
         checkpoint = torch.load(latest_output, map_location=device)
-        if checkpoint.get("run_signature") != run_signature:
+        checkpoint_signature = checkpoint.get("run_signature")
+        legacy_default_resume = (
+            checkpoint_signature == legacy_run_signature
+            and args.learning_rate == 3e-4
+            and args.weight_decay == 1e-4
+        )
+        if checkpoint_signature != run_signature and not legacy_default_resume:
             raise ValueError(
                 "Latest checkpoint configuration or data split does not match this run. "
                 "Use a different --output path or omit --resume."
@@ -313,6 +329,8 @@ def main():
                         "best_epoch": epoch,
                         "best_validation_loss": best_loss,
                         "random_seed": 42,
+                        "learning_rate": args.learning_rate,
+                        "weight_decay": args.weight_decay,
                     },
                 },
                 output,

@@ -47,7 +47,14 @@ def parse_args():
         help="Optional LSTM checkpoint to include in the comparison.",
     )
     parser.add_argument(
-        "--output-dir", default=str(PROJECT_ROOT / "results" / "early_season")
+        "--output-dir",
+        default=str(
+            PROJECT_ROOT
+            / "results"
+            / "sentinel-2-breizh-crops"
+            / "00-initial-frh03"
+            / "early-season-frh03"
+        ),
     )
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--num-workers", type=int, default=0)

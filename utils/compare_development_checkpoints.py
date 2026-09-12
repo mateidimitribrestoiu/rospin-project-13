@@ -27,7 +27,14 @@ def parse_args():
     parser.add_argument("--data-root", default=str(PROJECT_ROOT / "data"))
     parser.add_argument("--checkpoint-root", default=str(PROJECT_ROOT / "colab"))
     parser.add_argument(
-        "--output-dir", default=str(PROJECT_ROOT / "results" / "development_checkpoints")
+        "--output-dir",
+        default=str(
+            PROJECT_ROOT
+            / "results"
+            / "sentinel-2-breizh-crops"
+            / "01-model-development"
+            / "neural-checkpoints"
+        ),
     )
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--num-workers", type=int, default=0)
