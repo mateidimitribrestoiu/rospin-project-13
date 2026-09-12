@@ -120,6 +120,8 @@ def main() -> None:
     parser.add_argument("--alpha-step", type=float, default=0.02)
     parser.add_argument("--dev-region", default="frh03")
     parser.add_argument("--test-region", default="frh04")
+    parser.add_argument("--s2-component", default="sentinel_2_model")
+    parser.add_argument("--s1-component", default="sentinel_1_model")
     args = parser.parse_args()
 
     print("=== development (choosing alpha) ===")
@@ -164,7 +166,7 @@ def main() -> None:
         class_names,
         {
             "model_type": "ensemble",
-            "components": ["s2_temporal_transformer", "s1_temporal_transformer"],
+            "components": [args.s2_component, args.s1_component],
             "blend": "p = alpha * p_s2 + (1 - alpha) * p_s1",
             "alpha": alpha,
             "alpha_selected_on": args.dev_region,

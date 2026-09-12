@@ -24,6 +24,7 @@ from model.temporal_encoder import TemporalEncoder  # noqa: E402
 from model.temporal_classifier import TemporalCropClassifier  # noqa: E402
 from model.fusion_classifier import DualBranchCropClassifier, S1_BANDS  # noqa: E402
 from stretch_goal.blend_s1_s2 import load_pair, sweep  # noqa: E402
+from stretch_goal.stack_s1_s2 import stacking_features  # noqa: E402
 
 
 class DateEmbeddingTests(unittest.TestCase):
@@ -327,6 +328,15 @@ class ProbabilityBlendTests(unittest.TestCase):
         rows = sweep(probs, probs, np.array([0, 1]), step=0.3)
         self.assertEqual(rows[0]["alpha"], 0.0)
         self.assertEqual(rows[-1]["alpha"], 1.0)
+
+    def test_stacking_features_are_finite_and_offset_centered(self):
+        s2 = np.array([[1.0, 0.0], [0.7, 0.3]], dtype=np.float32)
+        s1 = np.array([[0.2, 0.8], [0.0, 1.0]], dtype=np.float32)
+        features = stacking_features(s2, s1)
+        self.assertEqual(features.shape, (2, 4))
+        self.assertTrue(np.isfinite(features).all())
+        np.testing.assert_allclose(features[:, :2].mean(axis=1), 0.0, atol=1e-6)
+        np.testing.assert_allclose(features[:, 2:].mean(axis=1), 0.0, atol=1e-6)
 
 
 def test_fixed_epoch_s1_refit_runs_without_validation(tmp_path, monkeypatch):
