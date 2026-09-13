@@ -1,0 +1,23 @@
+{
+    "lstm_accuracy": 79.00,
+    "rf_accuracy": 79.00,
+    "transformer_f1": 57.65,
+    "train_parcels": 320000,
+    "lstm_hidden": 128,
+    "lstm_layers": 3,
+    "lstm_lr": 0.001,
+    "lstm_batch": 256,
+    "rf_estimators": 100,
+    "rf_depth": "Unspecified",
+    "rf_weight": "Balanced",
+    "rf_criterion": "Gini",
+    "crop_distribution": {
+        "labels": ["Wheat", "Rapeseed", "Corn", "Sunflower/Orchards"],
+        "data": [150000, 137000, 32000, 10],
+        "colors": ["#1F3BB3", "#52CDFF", "#F1963B", "#ff4747"]
+    },
+    "early_season": {
+        "luni": ["Jan", "Mar", "May", "Jul", "Sep", "Nov"],
+        "acuratete": [30, 42, 55, 68, 75, 79]
+    }
+}

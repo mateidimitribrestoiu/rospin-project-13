@@ -59,6 +59,31 @@ evaluated once on untouched `frh04`; no retraining uses `frh03` or `frh04`.
 
 ## Development evaluation
 
+### Paper-aligned Random Forest reproduction
+
+The original team Random Forest remains available through `models/baseline.py`.
+A separate paper-aligned development experiment reproduces the BreizhCrops RF
+design: cloud-free linear interpolation on 71 five-day dates (923 L1C
+features), followed by 500 trees, maximum depth 25, and `sqrt` feature sampling.
+It trains on `frh01` + `frh02` and validates on `frh03`:
+
+```powershell
+python models\rf_benchmark.py --data-root .\data --train-regions frh01 frh02 --val-region frh03 --output models\rf_benchmark_development.pkl
+```
+
+The model binary is ignored by Git; its JSON metadata is suitable for version
+control. The 2020 paper specifies 71 dates separated by five days but does not
+state the grid endpoints. This implementation records its explicit interior
+full-year grid in the artifact metadata instead of presenting that detail as an
+exact reproduction.
+
+For the fixed published-inspired final refit, the Colab notebook trains each
+selected model from scratch on `frh01` + `frh02` + `frh03` for a predetermined
+epoch count, without a validation loader or early stopping, and evaluates the
+frozen result on `frh04`. Deep-model final refits use
+`models/deep-learning/final_refit.py`; existing development checkpoints and
+results are not overwritten.
+
 Evaluate saved models on the `frh03` development-validation parcels:
 
 ```powershell
@@ -82,9 +107,11 @@ Each model directory contains:
 - `confusion_pairs.json`: largest directional crop confusions
 - `predictions.csv`: parcel-level labels and predictions
 
-The root `comparison_summary.json` provides a compact comparison of both
-models. Results produced with `--max-batches` are smoke-test results and must
-not be reported as final model performance.
+Each benchmark directory contains a `comparison_summary.json` for the models
+evaluated under that exact protocol. The complete, provenance-preserving
+results index is in `results/sentinel-2-breizh-crops/README.md`. Results
+produced with `--max-batches` are smoke tests and must not be reported as final
+model performance.
 
 After an LSTM checkpoint has been trained, evaluate all three model families
 with:
@@ -94,27 +121,50 @@ python utils\evaluate.py --model all --data-root .\data --lstm-model models\deep
 ```
 
 For final held-out testing, freeze the choices made on `frh03`, use `frh04` as
-the evaluation region, and write to a separate output directory. The committed
-final artifacts and interpretation are in `results/final_h04/` and
-`results/final_report.md`. Model binaries and raw parcel predictions remain
-local because of their size.
+the evaluation region, and write to a separate output directory. The original
+model artifacts are in
+`results/sentinel-2-breizh-crops/02-original-models/held-out-frh04/`. The
+full-data refits are in
+`results/sentinel-2-breizh-crops/03-final-refits/held-out-frh04/`. Model
+binaries and raw parcel predictions remain local because of their size.
+
+The retained neural refits can be regenerated independently with:
 
 ```powershell
-python utils\evaluate.py --model all --data-root .\data --test-region frh04 --baseline-model models\rf_development.pkl --transformer-model colab\transformer_optimized_best.pt --lstm-model colab\lstm_preloaded_best_latest.pt --output-dir results\final_h04
+python utils\evaluate.py --model transformer --data-root .\data --test-region frh04 --transformer-model models\deep-learning\checkpoints\transformer_tuned_final_refit.pt --output-dir results\sentinel-2-breizh-crops\03-final-refits\held-out-frh04
+python utils\evaluate.py --model lstm --data-root .\data --test-region frh04 --lstm-model models\deep-learning\checkpoints\lstm_proven_final_refit.pt --output-dir results\sentinel-2-breizh-crops\03-final-refits\held-out-frh04
 ```
+
+The paper-aligned Random Forest uses a different 923-feature interpolation
+pipeline from the original temporal-mean baseline. Its aggregate result is
+preserved, but its per-class artifacts require the dedicated evaluator that is
+the next regeneration task; do not pass it through the legacy baseline branch
+of `utils/evaluate.py`.
 
 ## Early-season evaluation
 
-Evaluate both models after retaining the first 10%, 20%, ..., 100% of each
-parcel's valid observations:
+`utils/early_season.py` is retained only for the historical FRH03 experiment.
+Use `utils/early_season_refits.py` for the frozen final models on FRH04. It
+does not retrain: it retains the first 10%, 20%, ..., 100% of each parcel's
+chronological observations and reruns inference.
+
+Evaluate the neural refits on GPU:
 
 ```powershell
-python utils\early_season.py --data-root .\data --lstm-model models\deep-learning\checkpoints\lstm_best.pt --output-dir results\early_season
+python utils\early_season_refits.py --models transformer lstm --data-root .\data --test-region frh04 --device cuda --output-dir results\sentinel-2-breizh-crops\04-final-refit-early-season
 ```
 
-The early-season output includes overall and per-class CSV tables, accuracy and
-F1 curves, and the first observation fraction at which each model reaches 80%
-and 90% of its full-season performance.
+Then evaluate the existing paper-aligned Random Forest on a CPU/High-RAM
+runtime and merge it into the same directory:
+
+```powershell
+python utils\early_season_refits.py --models random-forest --append --data-root .\data --test-region frh04 --device cpu --output-dir results\sentinel-2-breizh-crops\04-final-refit-early-season
+```
+
+The output includes overall and per-class CSV tables, accuracy and F1 curves,
+and the first fraction at which each model reaches 80%, 90%, and 95% of its
+full-season performance. Random Forest prefixes are interpolated using only
+observations available at the cutoff; later acquisitions are never inspected.
 
 ## Reliability checks
 
