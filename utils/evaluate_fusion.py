@@ -31,6 +31,7 @@ real Sentinel-1 data exists)::
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -238,18 +239,23 @@ def main():
     if args.dump_probs is not None:
         dump_path = Path(args.dump_probs)
         dump_path.parent.mkdir(parents=True, exist_ok=True)
+        checkpoint_hash = hashlib.sha256(Path(args.checkpoint).read_bytes()).hexdigest()
         np.savez_compressed(
             dump_path,
             ids=np.array(parcel_ids, dtype=np.int64),
             y_true=y_true,
             probs=probs.astype(np.float32),
             class_names=np.array(class_names),
+            region=np.array(args.test_region),
+            modality=np.array(args.modality if args.model == "temporal" else "fusion"),
+            checkpoint_sha256=np.array(checkpoint_hash),
         )
         print(f"Wrote per-parcel probabilities to {dump_path} {probs.shape}")
 
     evaluation_metadata = {
         "region": args.test_region,
-        "held_out": True,
+        "held_out": args.test_region == "frh04" and args.max_batches is None,
+        "protocol": "exploratory_h04" if args.test_region == "frh04" else "development",
         "class_names": class_names,
         "batch_size": args.batch_size,
         "max_batches": args.max_batches,

@@ -1,0 +1,12 @@
+{
+  "searched_epochs": 30,
+  "best_epoch_for_diagnostics": 8,
+  "best_validation_macro_f1": 0.5380776029374186,
+  "alpha_checkpoint_epoch": 30,
+  "final_refit_epochs": 30,
+  "development_train_regions": [
+    "frh01",
+    "frh02"
+  ],
+  "development_validation_region": "frh03"
+}

@@ -8,6 +8,7 @@ tables, predictions, and confusion-matrix figures for the project report.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pickle
 import sys
@@ -60,6 +61,12 @@ def parse_args():
     parser.add_argument("--transformer-model", default=str(DEFAULT_TRANSFORMER_MODEL))
     parser.add_argument("--lstm-model", default=str(DEFAULT_LSTM_MODEL))
     parser.add_argument("--output-dir", default=str(PROJECT_ROOT / "results"))
+    parser.add_argument(
+        "--dump-probs",
+        default=None,
+        metavar="PATH",
+        help="Write probabilities for one neural model to an NPZ for fusion.",
+    )
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument(
@@ -140,13 +147,18 @@ def compatible_sequence_input(model, x_batch):
     return model_x, valid_timestep_mask(model_x).float()
 
 
-def predict_all(loader, baseline, sequence_models, device, max_batches=None):
+def predict_all(
+    loader, baseline, sequence_models, device, max_batches=None, keep_probs=False
+):
     labels, parcel_ids = [], []
     predictions = {}
+    probabilities = {}
     if baseline is not None:
         predictions["baseline"] = []
     for model_name in sequence_models:
         predictions[model_name] = []
+        if keep_probs:
+            probabilities[model_name] = []
 
     with torch.inference_mode():
         progress = tqdm(loader, desc="Held-out evaluation", unit="batch")
@@ -166,13 +178,21 @@ def predict_all(loader, baseline, sequence_models, device, max_batches=None):
                     predictions[model_name].append(
                         logits.argmax(dim=-1).cpu().numpy()
                     )
+                    if keep_probs:
+                        probabilities[model_name].append(
+                            torch.softmax(logits.float(), dim=-1).cpu().numpy()
+                        )
 
     if not labels:
         raise ValueError("Evaluation produced no batches.")
     y_true = np.concatenate(labels)
-    return y_true, {
+    stacked_predictions = {
         name: np.concatenate(parts) for name, parts in predictions.items()
-    }, parcel_ids
+    }
+    stacked_probabilities = {
+        name: np.concatenate(parts) for name, parts in probabilities.items()
+    }
+    return y_true, stacked_predictions, parcel_ids, stacked_probabilities
 
 
 def confusion_pairs(matrix: np.ndarray, class_names: list[str], limit: int = 10):
@@ -349,6 +369,9 @@ def main():
         sequence_models["lstm"] = lstm
         model_metadata["lstm"] = {**metadata, "config": config}
 
+    if args.dump_probs and (baseline is not None or len(sequence_models) != 1):
+        raise ValueError("--dump-probs requires exactly one neural --model")
+
     loader = get_evaluation_dataloader(
         root=args.data_root,
         batch_size=args.batch_size,
@@ -356,15 +379,16 @@ def main():
         region=args.test_region,
     )
     class_names = get_class_names(loader.dataset)
-    y_true, predictions, parcel_ids = predict_all(
-        loader, baseline, sequence_models, device, args.max_batches
+    y_true, predictions, parcel_ids, probabilities = predict_all(
+        loader, baseline, sequence_models, device, args.max_batches,
+        keep_probs=args.dump_probs is not None,
     )
     if len(parcel_ids) != len(y_true):
         raise RuntimeError("Parcel IDs and labels became misaligned.")
 
     evaluation_metadata = {
         "region": args.test_region,
-        "held_out": True,
+        "held_out": args.test_region == REGIONS["test"] and args.max_batches is None,
         "class_names": class_names,
         "batch_size": args.batch_size,
         "max_batches": args.max_batches,
@@ -383,6 +407,27 @@ def main():
             evaluation_metadata,
         )
         print(model_name, json.dumps(summary[model_name], indent=2))
+
+    if args.dump_probs:
+        model_name = next(iter(sequence_models))
+        checkpoint_path = (
+            Path(args.lstm_model) if model_name == "lstm" else Path(args.transformer_model)
+        )
+        dump_path = Path(args.dump_probs)
+        dump_path.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(
+            dump_path,
+            ids=np.asarray(parcel_ids, dtype=np.int64),
+            y_true=y_true,
+            probs=probabilities[model_name].astype(np.float32),
+            class_names=np.asarray(class_names),
+            region=np.asarray(args.test_region),
+            modality=np.asarray("s2"),
+            checkpoint_sha256=np.asarray(
+                hashlib.sha256(checkpoint_path.read_bytes()).hexdigest()
+            ),
+        )
+        print(f"Wrote probabilities to {dump_path}")
 
     Path(args.output_dir).mkdir(parents=True, exist_ok=True)
     (Path(args.output_dir) / "comparison_summary.json").write_text(

@@ -69,8 +69,12 @@ class DualBranchCropClassifier(nn.Module):
             dropout=dropout,
             date_embedding=date_embedding,
         )
-        self.s2_encoder = TemporalEncoder(num_bands=s2_bands, **encoder_kwargs)
-        self.s1_encoder = TemporalEncoder(num_bands=s1_bands, **encoder_kwargs)
+        self.s2_encoder = TemporalEncoder(
+            num_bands=s2_bands, input_norm="layer", **encoder_kwargs
+        )
+        self.s1_encoder = TemporalEncoder(
+            num_bands=s1_bands, input_norm="none", **encoder_kwargs
+        )
 
         if fusion == "gated":
             self.gate = nn.Linear(2 * n_embed, n_embed)

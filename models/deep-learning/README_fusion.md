@@ -1,5 +1,10 @@
 # Day-of-year Transformer and S1/S2 fusion
 
+## Current status
+
+This document preserves the development history of the temporal-S2 + temporal-S1 ensemble (80.18% accuracy). The selected final project system was added later: final-refit Sentinel-2 LSTM + final-refit Sentinel-1 temporal Transformer + logistic stacking, reaching 80.55% accuracy. Its authoritative artifacts are in `results/sentinel-1-fusion/04-final-lstm-s1-fusion/`.
+
+
 This is my work on the `ana-brihac/multimodal-fusion` branch. It has two parts.
 
 **Part 1 - a better Sentinel-2 Transformer.** The original Transformer here
@@ -16,7 +21,9 @@ our Sentinel-2 models. No Sentinel-1 data existed for these parcels, so I
 extracted it myself from Google Earth Engine - a per-parcel VV/VH time series for
 all 608,263 BreizhCrops parcels - trained a radar-only model on it, and blended
 the two models' predictions. **The ensemble reaches 80.2% accuracy on the
-held-out region, +2.7 points over the team's previous best model.**
+held-out region. Against the later final-refit LSTM, that is +1.12 percentage
+points of accuracy, while the LSTM remains higher on macro-F1 and balanced
+accuracy.**
 
 I also built a two-branch `DualBranchCropClassifier` that fuses the two sensors
 *inside* one network. It is written and tested but not trained; the ensemble was
@@ -24,22 +31,26 @@ the agreed approach and it was what fitted in the time available.
 
 I didn't touch the Random Forest, the LSTM, the original Transformer,
 `utils/evaluate.py` or `final_refit.py`. Everything below is either a new file
-or lines appended to an existing one, so the frozen `results/final_h04/`
+or lines appended to an existing one, so the frozen Sentinel-2 baseline under
+`results/sentinel-2-breizh-crops/`
 benchmark still runs exactly as before.
 
 ## What you need to run this
 
 **Where the artifacts are.** Model checkpoints and the Sentinel-1 arrays are too
-big for git (`*.pt` is in `.gitignore`), so they are **not in the repo** - ask me
-for the Drive folder. Committed here are only the metrics, confusion matrices
+big for git (`*.pt` is in `.gitignore`), so they are **not in the repo**. Their
+exact filenames, sizes, and SHA-256 hashes are recorded in
+`artifacts/checkpoint_manifest.json`; obtain matching copies from the team's
+shared model storage.
+Committed here are only the metrics, confusion matrices
 and per-class tables under `results/sentinel-1-fusion/`.
 
 | Artifact | What it is | Where |
 |---|---|---|
-| `temporal_noweights.pt` | the Sentinel-2 model (79.17%) | Drive |
-| `s1_temporal_best.pt` | the Sentinel-1 model (76.83%) | Drive |
-| `s1_dataset/s1_frh0{1..4}.npz` | the extracted radar series, ~420 MB | Drive |
-| `s1_export/*.csv` | raw Earth Engine export, 308 files | Drive |
+| `temporal_noweights.pt` | the Sentinel-2 model (79.17%) | shared storage |
+| `s1_temporal_best.pt` | the Sentinel-1 model (76.83%) | shared storage |
+| `s1_dataset/s1_frh0{1..4}.npz` | the extracted radar series, ~420 MB | shared storage |
+| `s1_export/*.csv` | raw Earth Engine export, 308 files | shared storage |
 | `results/sentinel-1-fusion/**` | all metrics and figures | in the repo |
 
 **To retrain or re-evaluate** you only need the `.pt` and `.npz` files above plus
@@ -277,7 +288,7 @@ python stretch_goal/blend_s1_s2.py \
 
 ## Results
 
-Evaluated once on the held-out `frh04` region (122,614 parcels), same split,
+Initially evaluated on the fixed `frh04` region (122,614 parcels), same split,
 classes and seed as the main benchmark. Per-class numbers and the full
 discussion are in `results/sentinel-1-fusion/README.md`.
 
@@ -285,7 +296,8 @@ discussion are in `results/sentinel-1-fusion/README.md`.
 |---|---:|---:|---:|---:|
 | Random Forest | 50.23% | 27.26% | 27.70% | 48.94% |
 | Transformer (original) | 51.65% | 43.85% | 36.37% | 55.56% |
-| LSTM (team's previous best) | 77.47% | **58.19%** | 55.40% | 77.50% |
+| LSTM (original H01+H02 model) | 77.47% | 58.19% | 55.40% | 77.50% |
+| LSTM (current H01+H02+H03 final refit) | 79.07% | **59.83%** | **57.65%** | 79.22% |
 | S2 temporal Transformer, class-weighted | 72.64% | 59.51% | 54.21% | 74.58% |
 | S2 temporal Transformer, `--no-class-weights` | 79.17% | 56.61% | 56.45% | 79.13% |
 | S1 temporal Transformer (radar only) | 76.83% | 55.54% | 55.88% | 76.76% |
@@ -293,16 +305,17 @@ discussion are in `results/sentinel-1-fusion/README.md`.
 
 Three things worth pulling out:
 
-- The day-of-year encoding took the Transformer from 51.65% to 79.17% accuracy.
-  Dropping the inverse-frequency class weights was worth another 6.5 points:
+- The temporal Transformer experiment improved from 51.65% to 79.17% accuracy;
+  date encoding was one change among several, so it is not a controlled estimate
+  of the effect of date encoding alone. Dropping inverse-frequency class weights
+  within the new temporal setup was worth another 6.5 points:
   they were bribing the model to over-predict the tiny `orchards` class, which
   dragged the well-represented classes down with it.
-- A **radar-only** model reaches 76.83% and beats the LSTM on macro-F1 without
-  seeing a single optical band.
-- The ensemble is the best model in the project on accuracy, macro-F1 and
-  weighted-F1. `alpha = 0.48` means the two sensors contribute almost equally,
-  which is the clearest evidence that radar carries information the optical
-  bands do not. The LSTM still leads on balanced accuracy.
+- A **radar-only** model reaches 76.83% without seeing a single optical band.
+- At that development stage, the temporal ensemble was best on accuracy and weighted-F1. The
+  final-refit LSTM remains best on macro-F1 and balanced accuracy. The near-even
+  alpha is affected by probability calibration and must not be interpreted as
+  proof that the sensors are equally informative.
 
 The ensemble's gain is concentrated in `barley` (F1 +0.026) and `temporary
 meadows` (+0.023) - classes whose structure differs from what they were being

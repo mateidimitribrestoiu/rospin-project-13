@@ -1,0 +1,41 @@
+{
+  "model": "final-lstm-s1-ensemble-accuracy",
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ],
+    "sample_count": 122614
+  },
+  "model_metadata": {
+    "model_type": "ensemble",
+    "components": [
+      "sentinel_2_lstm",
+      "sentinel_1_temporal_transformer"
+    ],
+    "blend": "p = alpha * p_s2 + (1 - alpha) * p_s1",
+    "alpha": 0.66,
+    "alpha_selected_on": "frh03",
+    "alpha_selection_metric": "accuracy"
+  },
+  "metrics": {
+    "sample_count": 122614,
+    "accuracy": 0.7987260834814948,
+    "balanced_accuracy": 0.5971048297617447,
+    "macro_precision": 0.5743589348536033,
+    "macro_recall": 0.5971048297617447,
+    "macro_f1": 0.5822122010755347,
+    "weighted_precision": 0.7963429192515106,
+    "weighted_recall": 0.7987260834814948,
+    "weighted_f1": 0.7954963670472857
+  }
+}

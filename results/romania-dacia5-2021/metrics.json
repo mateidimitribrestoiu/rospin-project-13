@@ -1,0 +1,38 @@
+{
+  "case_study": "DACIA5 2021 Romania transfer evaluation",
+  "location": "near Ghimbav, Brasov Metropolitan Area, Brasov County, Romania",
+  "roi_center_wgs84": {
+    "latitude": 45.7,
+    "longitude": 25.53
+  },
+  "training_use": "No Romanian parcel was used for training or fusion-weight selection.",
+  "supported_crop_definition": [
+    "Corn",
+    "Common winter wheat",
+    "Winter rapeseed"
+  ],
+  "supported_parcels": 15,
+  "sentinel1_protocol": "14 DACIA5 dates with unambiguous ascending-orbit catalog matches",
+  "fusion_protocol": "p = 0.48 * p_S2_temporal + 0.52 * p_S1; alpha selected previously on BreizhCrops frh03, not Romania",
+  "results": [
+    {
+      "model": "s2_temporal_transformer",
+      "correct": 14,
+      "total": 15,
+      "accuracy": 0.9333333333333333
+    },
+    {
+      "model": "s2_lstm",
+      "correct": 11,
+      "total": 15,
+      "accuracy": 0.7333333333333333
+    },
+    {
+      "model": "s2_temporal_plus_s1_frozen_alpha",
+      "correct": 14,
+      "total": 15,
+      "accuracy": 0.9333333333333333
+    }
+  ],
+  "scope_note": "Small cross-country transfer case study, not a Romania-wide accuracy estimate."
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "note": "Large model binaries are intentionally excluded from Git. Match local or shared-drive files by SHA-256 before reproducing final results.",
+  "checkpoints": [
+    {"name":"lstm_proven_final_refit.pt","role":"final Sentinel-2 LSTM","size_bytes":3765601,"sha256":"6ab263422f84af4c1ec2cb4aa8cd2b567c82d332e8f19644928b861492d7aee0"},
+    {"name":"s1_temporal_final_refit_30ep.pt","role":"final Sentinel-1 temporal Transformer","size_bytes":2602627,"sha256":"582b3af00ba2abd34bbaeaeae747362a3ef03af3e50498917311dc3df7d173d1"},
+    {"name":"temporal_noweights.pt","role":"development Sentinel-2 temporal Transformer and Romanian comparison","size_bytes":2607357,"sha256":"9ad8340cb4aeac7080154a9a6fef84ae5b75922f99e53e29bf4c48998580cb64"},
+    {"name":"transformer_tuned_final_refit.pt","role":"final-refit original Sentinel-2 Transformer","size_bytes":2470930,"sha256":"1c00bae5ea8d9ba0b0355d418ae497e06c8e54929e8c5713522f17f38d168b0e"}
+  ]
+}

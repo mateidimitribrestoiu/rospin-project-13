@@ -1,7 +1,14 @@
 # Sentinel-1 / Sentinel-2 fusion results
 
+## Final selected system
+
+The final project system combines the 30-epoch Sentinel-2 LSTM refit with the 30-epoch Sentinel-1 temporal Transformer refit. A logistic stacker selected on `frh03` reaches **80.55% accuracy** and **80.18% weighted F1** on `frh04`. The macro-F1-selected scalar blend reaches the best official nine-class macro-F1, **58.37%**. Verified artifacts are in `04-final-lstm-s1-fusion/`; frozen early-season outputs are in `05-final-early-season/`.
+
+The older `03-ensemble` is a separate temporal-S2 + temporal-S1 experiment (80.18% accuracy). It remains useful development evidence but is not the selected final configuration.
+
 Results for the `ana-brihac/multimodal-fusion` work. This subtree is kept
-separate from the frozen `results/final_h04/` and `results/development_*`
+separate from the frozen Sentinel-2 baseline under
+`results/sentinel-2-breizh-crops/`
 directories so it cannot disturb the Random Forest / Transformer / LSTM
 benchmark that `final_refit.py` and `final_report.md` depend on.
 
@@ -11,7 +18,7 @@ Same split and classes as the main benchmark:
 
 - Train: `frh01` + `frh02` (319,258 parcels)
 - Development / checkpoint selection: `frh03` (166,391 parcels)
-- Held-out test, evaluated once after selection is frozen: `frh04` (122,614 parcels)
+- Fixed evaluation region: `frh04` (122,614 parcels). The initial run followed frozen selection; later comparisons are project diagnostics after repeated inspection.
 - 9 crop classes, 13 Sentinel-2 L1C bands, random seed 42
 
 Sentinel-2 baselines to beat (held-out `frh04`, from `results/final_report.md`):
@@ -43,7 +50,9 @@ Sentinel-2 baselines to beat (held-out `frh04`, from `results/final_report.md`):
 ## How results are produced
 
 Checkpoints (`*.pt`) and the extracted Sentinel-1 arrays (`s1_*.npz`) are
-gitignored and live in Google Drive - ask Ana for the folder. Only metrics and
+gitignored. Their exact filenames, sizes, and SHA-256 hashes are recorded in
+`artifacts/checkpoint_manifest.json`; matching copies are kept in the team's
+shared model storage. Only metrics and
 figures are committed here. `notebooks/colab_fusion_training.ipynb` runs all of
 the below in order; full details are in
 `models/deep-learning/README_fusion.md`.
@@ -135,12 +144,14 @@ and fall of that level is the phenology signal.
 
 | Held-out `frh04` | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
 |---|---:|---:|---:|---:|
-| LSTM (previous best) | 77.47% | 58.19% | 55.40% | 77.50% |
+| LSTM (original H01+H02 model) | 77.47% | 58.19% | 55.40% | 77.50% |
+| LSTM (H01+H02+H03 final refit) | 79.07% | **59.83%** | **57.65%** | **79.22%** |
 | S2 temporal (`00b`) | 79.17% | 56.61% | 56.45% | 79.13% |
 | **S1 temporal (radar only)** | 76.83% | 55.54% | 55.88% | 76.76% |
 
-A radar-only model reaches 76.8% accuracy and **beats the LSTM on macro-F1**
-(55.88 vs 55.40) without ever seeing an optical band. Its macro-precision
+A radar-only model reaches 76.8% accuracy and beats the original development
+LSTM on macro-F1 (55.88 vs 55.40), but not the later final-refit LSTM (57.65).
+Its macro-precision
 (0.618) is well above the S2 model's (0.564) - it is confident about different
 parcels, which is what makes the ensemble below worth building.
 
@@ -151,8 +162,8 @@ per-parcel class probabilities are mixed,
 
     p = alpha * p_s2 + (1 - alpha) * p_s1
 
-`alpha` was swept on the development region `frh03` and **frozen before `frh04`
-was touched**. The macro-F1 optimum was `alpha = 0.48`; the accuracy optimum was
+`alpha` was swept on the development region `frh03` and frozen before this
+particular ensemble was evaluated on `frh04`. The macro-F1 optimum was `alpha = 0.48`; the accuracy optimum was
 `alpha = 0.50`, so the choice is insensitive to the selection metric.
 
 | Held-out `frh04` | Accuracy | Balanced acc | Macro F1 | Weighted F1 |
@@ -160,16 +171,17 @@ was touched**. The macro-F1 optimum was `alpha = 0.48`; the accuracy optimum was
 | Random Forest | 50.23% | 27.26% | 27.70% | 48.94% |
 | Transformer (old) | 51.65% | 43.85% | 36.37% | 55.56% |
 | LSTM | 77.47% | **58.19%** | 55.40% | 77.50% |
+| LSTM final refit | 79.07% | **59.83%** | **57.65%** | 79.22% |
 | S2 temporal (`00b`) | 79.17% | 56.61% | 56.45% | 79.13% |
 | S1 temporal | 76.83% | 55.54% | 55.88% | 76.76% |
 | **S1 + S2 ensemble** | **80.18%** | 57.40% | **57.15%** | **79.94%** |
 
-The ensemble is the strongest model in the project on accuracy, macro-F1 and
-weighted-F1: **+2.7 points of accuracy over the LSTM**, +1.0 over the best
-single model. `alpha = 0.48` means the two sensors contribute almost equally,
-which is the clearest evidence that radar carries information the optical bands
-do not. The development optimum (78.4%) and the held-out result (80.2%) agree,
-so the gain is not a tuning artefact. The LSTM still leads on balanced accuracy.
+This earlier temporal-S2/S1 ensemble was the strongest artifact at that development stage on accuracy and weighted-F1. It
+is +1.12 percentage points in accuracy over the final-refit LSTM, but lower by
+0.50 points in macro-F1 and 2.43 points in balanced accuracy. Alpha is affected
+by component calibration, so `alpha = 0.48` is not evidence that the sensors are
+equally informative. Since H04 has now been inspected in multiple experiments,
+subsequent comparisons must be described as exploratory.
 
 #### Where the gain comes from - and where it does not
 

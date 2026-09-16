@@ -7,6 +7,7 @@ Run with either:
 """
 
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -22,6 +23,12 @@ from model.temporal_encoding import DateEmbedding, MAX_DOY  # noqa: E402
 from model.temporal_encoder import TemporalEncoder  # noqa: E402
 from model.temporal_classifier import TemporalCropClassifier  # noqa: E402
 from model.fusion_classifier import DualBranchCropClassifier, S1_BANDS  # noqa: E402
+from stretch_goal.blend_s1_s2 import load_pair, sweep  # noqa: E402
+from stretch_goal.stack_s1_s2 import stacking_features  # noqa: E402
+from stretch_goal.early_season_fusion import (  # noqa: E402
+    padded_prefix_batch,
+    stacker_probabilities,
+)
 
 
 class DateEmbeddingTests(unittest.TestCase):
@@ -77,6 +84,18 @@ class TemporalEncoderTests(unittest.TestCase):
             base = clf(x, doy)
             padded = clf(x_padded, doy_padded)
         torch.testing.assert_close(base, padded, rtol=1e-4, atol=1e-4)
+
+    def test_fully_padded_row_has_finite_backward_gradients(self):
+        encoder = self._model()
+        x = torch.randn(2, 4, 4)
+        doy = torch.tensor([[10, 20, 30, 40], [0, 0, 0, 0]])
+        pooled = encoder(x, doy)
+        self.assertTrue(torch.isfinite(pooled).all())
+        torch.testing.assert_close(pooled[1], torch.zeros_like(pooled[1]))
+        pooled.sum().backward()
+        for parameter in encoder.parameters():
+            if parameter.grad is not None:
+                self.assertTrue(torch.isfinite(parameter.grad).all())
 
     def test_classifier_logits_shape(self):
         clf = TemporalCropClassifier(
@@ -270,6 +289,120 @@ class FusionDataTests(unittest.TestCase):
         self.assertFalse(
             first_x.shape == other_x.shape and torch.equal(first_x, other_x)
         )
+
+
+class ProbabilityBlendTests(unittest.TestCase):
+    def _write_dump(self, path, ids, probs, labels=None, classes=None):
+        labels = np.array(labels if labels is not None else [0, 1])
+        classes = np.array(classes if classes is not None else ["a", "b"])
+        np.savez_compressed(
+            path,
+            ids=np.array(ids),
+            y_true=labels,
+            probs=np.array(probs, dtype=np.float32),
+            class_names=classes,
+        )
+
+    def test_load_pair_aligns_and_returns_real_ids(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s2_path = Path(directory) / "s2.npz"
+            s1_path = Path(directory) / "s1.npz"
+            self._write_dump(s2_path, [20, 10], [[0.2, 0.8], [0.9, 0.1]], [1, 0])
+            self._write_dump(s1_path, [10, 20], [[0.8, 0.2], [0.1, 0.9]], [0, 1])
+
+            ids, p_s2, p_s1, labels, classes = load_pair(s2_path, s1_path, "test")
+
+            self.assertEqual(ids.tolist(), [10, 20])
+            self.assertEqual(labels.tolist(), [0, 1])
+            self.assertEqual(classes, ["a", "b"])
+            np.testing.assert_allclose(p_s2, [[0.9, 0.1], [0.2, 0.8]])
+            np.testing.assert_allclose(p_s1, [[0.8, 0.2], [0.1, 0.9]])
+
+    def test_load_pair_rejects_partial_coverage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            s2_path = Path(directory) / "s2.npz"
+            s1_path = Path(directory) / "s1.npz"
+            self._write_dump(s2_path, [10, 20], [[0.9, 0.1], [0.2, 0.8]])
+            self._write_dump(s1_path, [10, 30], [[0.8, 0.2], [0.1, 0.9]])
+            with self.assertRaisesRegex(ValueError, "incomplete sensor coverage"):
+                load_pair(s2_path, s1_path, "test")
+
+    def test_sweep_always_includes_both_single_sensor_endpoints(self):
+        probs = np.array([[0.8, 0.2], [0.1, 0.9]])
+        rows = sweep(probs, probs, np.array([0, 1]), step=0.3)
+        self.assertEqual(rows[0]["alpha"], 0.0)
+        self.assertEqual(rows[-1]["alpha"], 1.0)
+
+    def test_stacking_features_are_finite_and_offset_centered(self):
+        s2 = np.array([[1.0, 0.0], [0.7, 0.3]], dtype=np.float32)
+        s1 = np.array([[0.2, 0.8], [0.0, 1.0]], dtype=np.float32)
+        features = stacking_features(s2, s1)
+        self.assertEqual(features.shape, (2, 4))
+        self.assertTrue(np.isfinite(features).all())
+        np.testing.assert_allclose(features[:, :2].mean(axis=1), 0.0, atol=1e-6)
+        np.testing.assert_allclose(features[:, 2:].mean(axis=1), 0.0, atol=1e-6)
+
+    def test_early_season_prefix_masks_future_s1_observations(self):
+        x = torch.tensor([
+            [[1.0, 2.0], [3.0, 4.0], [50.0, 60.0], [70.0, 80.0]],
+            [[5.0, 6.0], [90.0, 100.0], [0.0, 0.0], [0.0, 0.0]],
+        ])
+        doy = torch.tensor([[10, 20, 30, 40], [15, 25, 0, 0]])
+        prefix_x, prefix_doy, mask = padded_prefix_batch(x, doy, 0.5)
+        self.assertEqual(tuple(prefix_x.shape), (2, 2, 2))
+        self.assertEqual(prefix_doy.tolist(), [[10, 20], [15, 0]])
+        self.assertEqual(mask.tolist(), [[1.0, 1.0], [1.0, 0.0]])
+        self.assertEqual(prefix_x[1, 1].tolist(), [0.0, 0.0])
+
+    def test_saved_stacker_math_returns_normalized_class_probabilities(self):
+        s2 = np.array([[0.8, 0.2], [0.4, 0.6]], dtype=np.float32)
+        s1 = np.array([[0.7, 0.3], [0.1, 0.9]], dtype=np.float32)
+        configuration = {
+            "scaler_mean": [0.0, 0.0, 0.0, 0.0],
+            "scaler_scale": [1.0, 1.0, 1.0, 1.0],
+            "coefficients": [[1.0, -1.0, 1.0, -1.0],
+                             [-1.0, 1.0, -1.0, 1.0]],
+            "intercept": [0.0, 0.0],
+            "classes": [0, 1],
+        }
+        probabilities, classes = stacker_probabilities(s2, s1, configuration)
+        self.assertEqual(probabilities.shape, (2, 2))
+        np.testing.assert_allclose(probabilities.sum(axis=1), 1.0)
+        self.assertEqual(classes.tolist(), [0, 1])
+        self.assertEqual(probabilities.argmax(axis=1).tolist(), [0, 1])
+
+
+def test_fixed_epoch_s1_refit_runs_without_validation(tmp_path, monkeypatch):
+    region_path = tmp_path / "s1_frh01.npz"
+    np.savez_compressed(
+        region_path,
+        ids=np.array([101, 102]),
+        classids=np.array([0, 1]),
+        offsets=np.array([0, 2, 4]),
+        doy=np.array([10, 30, 20, 40]),
+        vv=np.array([-12.0, -11.0, -14.0, -13.0], dtype=np.float32),
+        vh=np.array([-19.0, -18.0, -21.0, -20.0], dtype=np.float32),
+    )
+    output = tmp_path / "final.pt"
+    from train_temporal import main as train_temporal_main
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "train_temporal.py", "--final-refit", "--modality", "s1",
+            "--data-root", str(tmp_path), "--train-regions", "frh01",
+            "--epochs", "1", "--batch-size", "2", "--n-embed", "8",
+            "--num-heads", "2", "--num-layers", "1", "--no-class-weights",
+            "--output", str(output),
+        ],
+    )
+    train_temporal_main()
+    checkpoint = torch.load(output, map_location="cpu")
+    self_metadata = checkpoint["metadata"]
+    assert self_metadata["validation_region"] is None
+    assert self_metadata["train_regions"] == ["frh01"]
+    assert self_metadata["fixed_epochs"] == 1
 
 
 if __name__ == "__main__":

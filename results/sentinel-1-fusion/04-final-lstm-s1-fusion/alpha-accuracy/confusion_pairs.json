@@ -1,0 +1,62 @@
+[
+  {
+    "true_class": "sunflower",
+    "predicted_class": "temporary meadows",
+    "count": 2,
+    "fraction_of_true_class": 1.0
+  },
+  {
+    "true_class": "nuts",
+    "predicted_class": "permanent meadows",
+    "count": 8,
+    "fraction_of_true_class": 0.7272727272727273
+  },
+  {
+    "true_class": "permanent meadows",
+    "predicted_class": "temporary meadows",
+    "count": 12082,
+    "fraction_of_true_class": 0.4626105601715358
+  },
+  {
+    "true_class": "orchards",
+    "predicted_class": "permanent meadows",
+    "count": 214,
+    "fraction_of_true_class": 0.38698010849909587
+  },
+  {
+    "true_class": "orchards",
+    "predicted_class": "temporary meadows",
+    "count": 179,
+    "fraction_of_true_class": 0.32368896925858953
+  },
+  {
+    "true_class": "temporary meadows",
+    "predicted_class": "permanent meadows",
+    "count": 7633,
+    "fraction_of_true_class": 0.19882264072308614
+  },
+  {
+    "true_class": "nuts",
+    "predicted_class": "temporary meadows",
+    "count": 2,
+    "fraction_of_true_class": 0.18181818181818182
+  },
+  {
+    "true_class": "nuts",
+    "predicted_class": "corn",
+    "count": 1,
+    "fraction_of_true_class": 0.09090909090909091
+  },
+  {
+    "true_class": "orchards",
+    "predicted_class": "wheat",
+    "count": 14,
+    "fraction_of_true_class": 0.02531645569620253
+  },
+  {
+    "true_class": "permanent meadows",
+    "predicted_class": "orchards",
+    "count": 441,
+    "fraction_of_true_class": 0.016885553470919325
+  }
+]

@@ -1,0 +1,329 @@
+{
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "protocol": "post_hoc_early_season_on_frozen_final_models",
+    "confirmatory": false,
+    "sample_count": 122614,
+    "fractions": [
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.5,
+      0.6,
+      0.7,
+      0.8,
+      0.9,
+      1.0
+    ],
+    "method": "first ceil(fraction * observations) independently per sensor",
+    "chronological": true,
+    "retraining": false,
+    "h04_selection": false,
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ]
+  },
+  "frozen_fusion": {
+    "macro_f1_alpha": 0.52,
+    "accuracy_alpha": 0.66,
+    "stacker_development_region": "frh03",
+    "stacker_selected_C": 10.0,
+    "stacker_selection_metric": "accuracy"
+  },
+  "checkpoint_sha256": {
+    "sentinel_2_lstm": "6ab263422f84af4c1ec2cb4aa8cd2b567c82d332e8f19644928b861492d7aee0",
+    "sentinel_1": "582b3af00ba2abd34bbaeaeae747362a3ef03af3e50498917311dc3df7d173d1"
+  },
+  "thresholds": {
+    "sentinel_2_lstm": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7200482815991649,
+        "target": 0.632541145383072,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7200482815991649,
+        "target": 0.7116087885559561,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.5,
+        "value": 0.7578009036488492,
+        "target": 0.751142610142398,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5169183038845541,
+        "target": 0.4611870456197412,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.5,
+        "value": 0.5255138536071629,
+        "target": 0.5188354263222089,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.8,
+        "value": 0.5556625222320991,
+        "target": 0.5476596166734427,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7279783934643096,
+        "target": 0.6337479922682228,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7279783934643096,
+        "target": 0.7129664913017506,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.5,
+        "value": 0.752965977904158,
+        "target": 0.7525757408185145,
+        "target_ratio": 0.95
+      }
+    },
+    "sentinel_1": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.718376368114571,
+        "target": 0.6140179751088783,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.718376368114571,
+        "target": 0.690770221997488,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.5,
+        "value": 0.7529074983280866,
+        "target": 0.7291463454417929,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5088034288687395,
+        "target": 0.4507569015632309,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.5088034288687395,
+        "target": 0.5071015142586348,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.5,
+        "value": 0.5412032083052489,
+        "target": 0.5352738206063367,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.706368351597203,
+        "target": 0.6005255447984861,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.706368351597203,
+        "target": 0.6755912378982969,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.5,
+        "value": 0.745999291637142,
+        "target": 0.7131240844482022,
+        "target_ratio": 0.95
+      }
+    },
+    "fusion_macro_alpha": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7706216255892475,
+        "target": 0.6366450813120852,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7706216255892475,
+        "target": 0.7162257164760958,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7706216255892475,
+        "target": 0.756016034058101,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5540723769999786,
+        "target": 0.4669778002909613,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.5540723769999786,
+        "target": 0.5253500253273314,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.5,
+        "value": 0.5628325866000359,
+        "target": 0.5545361378455165,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7653725700764487,
+        "target": 0.6302953683691837,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7653725700764487,
+        "target": 0.7090822894153316,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7653725700764487,
+        "target": 0.7484757499384055,
+        "target_ratio": 0.95
+      }
+    },
+    "fusion_accuracy_alpha": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7648392516352129,
+        "target": 0.6389808667851958,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7648392516352129,
+        "target": 0.7188534751333453,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7648392516352129,
+        "target": 0.75878977930742,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5478409164627934,
+        "target": 0.4657697608604278,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.5478409164627934,
+        "target": 0.5239909809679812,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.6,
+        "value": 0.5566429747963277,
+        "target": 0.5531015910217579,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7658125224358676,
+        "target": 0.6363970936378286,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7658125224358676,
+        "target": 0.7159467303425571,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7658125224358676,
+        "target": 0.7557215486949214,
+        "target_ratio": 0.95
+      }
+    },
+    "fusion_logistic_stacker": {
+      "accuracy_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7710130980149086,
+        "target": 0.6444092844210286,
+        "target_ratio": 0.8
+      },
+      "accuracy_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7710130980149086,
+        "target": 0.7249604449736572,
+        "target_ratio": 0.9
+      },
+      "accuracy_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7710130980149086,
+        "target": 0.7652360252499715,
+        "target_ratio": 0.95
+      },
+      "macro_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.5504182437484104,
+        "target": 0.4633503048390063,
+        "target_ratio": 0.8
+      },
+      "macro_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.5504182437484104,
+        "target": 0.5212690929438821,
+        "target_ratio": 0.9
+      },
+      "macro_f1_95_percent": {
+        "fraction": 0.4,
+        "value": 0.5504182437484104,
+        "target": 0.5502284869963199,
+        "target_ratio": 0.95
+      },
+      "weighted_f1_80_percent": {
+        "fraction": 0.4,
+        "value": 0.7650423666950319,
+        "target": 0.6414211042128661,
+        "target_ratio": 0.8
+      },
+      "weighted_f1_90_percent": {
+        "fraction": 0.4,
+        "value": 0.7650423666950319,
+        "target": 0.7215987422394744,
+        "target_ratio": 0.9
+      },
+      "weighted_f1_95_percent": {
+        "fraction": 0.4,
+        "value": 0.7650423666950319,
+        "target": 0.7616875612527785,
+        "target_ratio": 0.95
+      }
+    }
+  }
+}

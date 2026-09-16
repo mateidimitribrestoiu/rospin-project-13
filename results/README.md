@@ -1,11 +1,9 @@
 # Results
 
-All reportable crop-classification results are grouped by sensor and dataset:
+All reportable outputs are separated by sensor, dataset and protocol:
 
-- [`sentinel-2-breizh-crops/`](sentinel-2-breizh-crops/README.md): Sentinel-2
-  L1C parcel time series from BreizhCrops.
+- [`sentinel-2-breizh-crops/`](sentinel-2-breizh-crops/README.md): Sentinel-2 model development, final refits and early-season evaluation on BreizhCrops 2017.
+- [`sentinel-1-fusion/`](sentinel-1-fusion/README.md): Sentinel-1 extraction/modeling, temporal fusion development, the selected final LSTM/S1 system and frozen early-season fusion.
+- [`romania-dacia5-2021/`](romania-dacia5-2021/README.md): independent Romanian transfer case near Ghimbav, Brașov County.
 
-This boundary is intentional. Future Romanian-coverage experiments and the
-planned Sentinel-1 + Sentinel-2 fusion benchmark must use separate top-level
-directories so their data, splits, and conclusions cannot be confused with
-the BreizhCrops Sentinel-2-only benchmark.
+Each directory contains its own split, model and selection protocol. Do not combine numbers from different protocols without naming them explicitly. Smoke-test outputs and large probability/checkpoint files are intentionally excluded from report artifacts.

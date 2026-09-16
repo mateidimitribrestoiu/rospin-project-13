@@ -1,0 +1,46 @@
+parcel_id,source_crop,true_class,model,predicted_class,correct
+DACIA5_2021_000,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_001,Common winter wheat,wheat,s2_temporal_transformer,wheat,True
+DACIA5_2021_011,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_016,Winter rapeseed,rapeseed,s2_temporal_transformer,rapeseed,True
+DACIA5_2021_017,Common winter wheat,wheat,s2_temporal_transformer,wheat,True
+DACIA5_2021_025,Winter rapeseed,rapeseed,s2_temporal_transformer,rapeseed,True
+DACIA5_2021_027,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_029,Winter rapeseed,rapeseed,s2_temporal_transformer,rapeseed,True
+DACIA5_2021_036,Common winter wheat,wheat,s2_temporal_transformer,barley,False
+DACIA5_2021_038,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_040,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_043,Common winter wheat,wheat,s2_temporal_transformer,wheat,True
+DACIA5_2021_044,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_047,Corn,corn,s2_temporal_transformer,corn,True
+DACIA5_2021_050,Winter rapeseed,rapeseed,s2_temporal_transformer,rapeseed,True
+DACIA5_2021_000,Corn,corn,s2_lstm,corn,True
+DACIA5_2021_001,Common winter wheat,wheat,s2_lstm,barley,False
+DACIA5_2021_011,Corn,corn,s2_lstm,barley,False
+DACIA5_2021_016,Winter rapeseed,rapeseed,s2_lstm,rapeseed,True
+DACIA5_2021_017,Common winter wheat,wheat,s2_lstm,wheat,True
+DACIA5_2021_025,Winter rapeseed,rapeseed,s2_lstm,rapeseed,True
+DACIA5_2021_027,Corn,corn,s2_lstm,corn,True
+DACIA5_2021_029,Winter rapeseed,rapeseed,s2_lstm,rapeseed,True
+DACIA5_2021_036,Common winter wheat,wheat,s2_lstm,barley,False
+DACIA5_2021_038,Corn,corn,s2_lstm,corn,True
+DACIA5_2021_040,Corn,corn,s2_lstm,corn,True
+DACIA5_2021_043,Common winter wheat,wheat,s2_lstm,barley,False
+DACIA5_2021_044,Corn,corn,s2_lstm,corn,True
+DACIA5_2021_047,Corn,corn,s2_lstm,corn,True
+DACIA5_2021_050,Winter rapeseed,rapeseed,s2_lstm,rapeseed,True
+DACIA5_2021_000,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_001,Common winter wheat,wheat,s2_temporal_plus_s1_frozen_alpha,wheat,True
+DACIA5_2021_011,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_016,Winter rapeseed,rapeseed,s2_temporal_plus_s1_frozen_alpha,rapeseed,True
+DACIA5_2021_017,Common winter wheat,wheat,s2_temporal_plus_s1_frozen_alpha,wheat,True
+DACIA5_2021_025,Winter rapeseed,rapeseed,s2_temporal_plus_s1_frozen_alpha,rapeseed,True
+DACIA5_2021_027,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_029,Winter rapeseed,rapeseed,s2_temporal_plus_s1_frozen_alpha,rapeseed,True
+DACIA5_2021_036,Common winter wheat,wheat,s2_temporal_plus_s1_frozen_alpha,corn,False
+DACIA5_2021_038,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_040,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_043,Common winter wheat,wheat,s2_temporal_plus_s1_frozen_alpha,wheat,True
+DACIA5_2021_044,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_047,Corn,corn,s2_temporal_plus_s1_frozen_alpha,corn,True
+DACIA5_2021_050,Winter rapeseed,rapeseed,s2_temporal_plus_s1_frozen_alpha,rapeseed,True

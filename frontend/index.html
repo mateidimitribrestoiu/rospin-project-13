@@ -56,7 +56,7 @@
                         <div class="inner">
                             <header class="major">
                                 <h2>A Hybrid AI System for Agricultural Analytics</h2>
-                                <p>Combining Sentinel-1 radar and Sentinel-2 optical data to evaluate deep-learning sequence models against classic machine learning. Built to verify APIA subsidy claims by identifying what grows on a field and when.</p>
+                                <p>Combining Sentinel-1 radar and Sentinel-2 optical data to evaluate deep-learning sequence models against classic machine learning. Designed to support APIA-style subsidy verification by identifying what grows on a field and when.</p>
                             </header>
                             <ul class="icons major">
                                 <li><span class="icon solid fa-satellite major style1"><span class="label">Satellite</span></span></li>
@@ -72,21 +72,21 @@
                             <div class="image"><img src="images/pic01.jpg" alt="" /></div><div class="content">
                                 <h2>Commercial Performance<br />
                                 & Top Crops</h2>
-                                <p>Our logistic-stacking fusion LSTM model achieves an overall accuracy of 80.55%. The system is highly reliable (F1 scores exceeding 93-97%) for the four major crops: corn, wheat, rapeseed, and barley.</p>
+                                <p>Our final Sentinel-2 LSTM and Sentinel-1 radar stacker reaches 80.55% overall accuracy. F1 scores are 95.9–97.4% for barley, wheat, rapeseed and corn, which represent 57,540 held-out parcels.</p>
                             </div>
                         </section>
                         <section class="spotlight">
                             <div class="image"><img src="images/pic02.jpg" alt="" /></div><div class="content">
                                 <h2>Early-Season<br />
                                 Advantage</h2>
-                                <p>Predicting crops early saves money. Our models show a massive performance jump once 40% of the growing season is observed, reaching 72.00% accuracy. Subsidy checks can confidently begin by mid-season.</p>
+                                <p>The Sentinel-2 LSTM reaches 72.00% accuracy with the first 40% of chronological observations—more than 90% of its full-season accuracy. This supports prioritised mid-season screening while later observations refine difficult parcels.</p>
                             </div>
                         </section>
                         <section class="spotlight">
-                            <div class="image"><img src="images/pic03.jpg" alt="" /></div><div class="content">
-                                <h2>Romanian Case Study<br />
-                                (Câmpia Bărăganului)</h2>
-                                <p>Tested on a real field in Romania, the model detected a mid-season rotation from winter wheat to rapeseed. We also bypassed the unreliable Sentinel-2 QA60 cloud flag, which falsely marked 98.8% of observations as cloud-free in our target region.</p>
+                            <div class="image"><img src="images/romania_dacia5_validation.png" alt="Romanian DACIA5 Transformer, LSTM and fusion accuracy comparison" /></div><div class="content">
+                                <h2>Romanian Transfer Case<br />
+                                (Ghimbav, Brașov County)</h2>
+                                <p>On 15 independent DACIA5 parcels whose crop definitions match the French training taxonomy, the Sentinel-2 temporal Transformer and frozen temporal optical-radar blend each classified 14/15 correctly (93.3%). No Romanian parcel was used for training or fusion-weight selection.</p>
                             </div>
                         </section>
                     </section>
@@ -100,20 +100,20 @@
                             </header>
                             <ul class="features">
                                 <li class="icon solid fa-exclamation-triangle">
-                                    <h3>Meadow Confusion</h3>
-                                    <p>High confusion between permanent and temporary meadows across all models. Physical inspection is required here.</p>
+                                    <h3>Meadow Review</h3>
+                                    <p>Permanent and temporary meadows remain the main confusion pair, so low-confidence meadow decisions are prioritised for review.</p>
                                 </li>
                                 <li class="icon solid fa-search">
                                     <h3>Rare Crop Verification</h3>
                                     <p>Parcels classified as sunflower, orchards, or nuts are automatically flagged for review due to insufficient training data.</p>
                                 </li>
                                 <li class="icon solid fa-cloud">
-                                    <h3>Sensor Quality Alerts</h3>
-                                    <p>The Sentinel-2 QA60 cloud flag proved highly unreliable in Romania. The LSTM sequence model successfully bypasses it.</p>
+                                    <h3>Cloud-Resilient Input</h3>
+                                    <p>Sentinel-1 radar is not obstructed by clouds. Fusion adds this independent signal while retaining the strong optical-model result in the Romanian transfer case.</p>
                                 </li>
                                 <li class="icon solid fa-layer-group">
                                     <h3>Sentinel-1 Fusion</h3>
-                                    <p>Radar backscatter integration improved overall accuracy to 80.55%, providing all-weather crop visibility.</p>
+                                    <p>Frozen logistic stacking raises accuracy from 79.07% for the final Sentinel-2 LSTM to 80.55% by combining optical phenology with radar backscatter.</p>
                                 </li>
                             </ul>
                         </div>

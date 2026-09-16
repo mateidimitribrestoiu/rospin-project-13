@@ -1,5 +1,26 @@
-# Rospin---Crop-type-classification-from-satellite-time-series
-This repository contains the source code for Project 13, focused on crop type classification using Sentinel-2 satellite time-series data from the BreizhCrops dataset.
+# RoSpin Project 13 — crop classification from satellite time series
+
+RoSpin classifies agricultural parcels from year-long Sentinel-2 optical and Sentinel-1 radar sequences. The selected system uses a bidirectional LSTM for Sentinel-2, a day-of-year temporal Transformer for Sentinel-1, and a frozen logistic stacker trained on development-region probabilities.
+
+## Verified headline results
+
+All French results use BreizhCrops 2017 region `frh04` (122,614 parcels) as the fixed evaluation region. Model and fusion choices used `frh01`–`frh03`; later fusion comparisons on the already-inspected `frh04` region are final project diagnostics rather than a new untouched benchmark.
+
+| Model | Accuracy | Balanced accuracy | Macro F1 | Weighted F1 |
+|---|---:|---:|---:|---:|
+| Sentinel-2 LSTM | 79.07% | **59.83%** | 57.65% | 79.22% |
+| Sentinel-1 temporal Transformer | 76.75% | 56.15% | 56.34% | 75.07% |
+| Frozen macro-F1 blend | 79.58% | 59.51% | **58.37%** | 78.79% |
+| Frozen accuracy blend | 79.87% | 59.71% | 58.22% | 79.55% |
+| **Logistic S1/S2 stacker** | **80.55%** | 57.55% | 57.92% | **80.18%** |
+
+The stacker reaches F1 scores of 95.9–97.4% on barley, wheat, rapeseed and corn. The official nine-class macro-F1 is reduced by two nearly absent classes (2 sunflower and 11 nut parcels in `frh04`): the same predictions yield 74.47% macro-F1 over seven classes and 86.06% over the six major supported classes. These views supplement, not replace, the official metric.
+
+The Romanian transfer case uses public DACIA5 2021 labels near Ghimbav in Brașov County. On 15 corn, winter-wheat and winter-rapeseed parcels aligned with the French taxonomy, the Sentinel-2 temporal Transformer and frozen temporal S2/S1 blend each classify 14/15 (93.3%); the Sentinel-2 LSTM classifies 11/15. No Romanian parcel was used for training or fusion-weight selection. See [`results/romania-dacia5-2021`](results/romania-dacia5-2021/README.md).
+
+Authoritative final fusion artifacts are under [`results/sentinel-1-fusion/04-final-lstm-s1-fusion`](results/sentinel-1-fusion/04-final-lstm-s1-fusion/README.md).
+
+This repository contains the source code for Project 13, focused on crop type classification using Sentinel-2 and Sentinel-1 satellite time-series data from the BreizhCrops dataset.
 
 The project is modularly structured to support both classic Machine Learning experiments and Deep Learning architectures.
 
@@ -166,12 +187,32 @@ and the first fraction at which each model reaches 80%, 90%, and 95% of its
 full-season performance. Random Forest prefixes are interpolated using only
 observations available at the cutoff; later acquisitions are never inspected.
 
+The final Sentinel-1/Sentinel-2 combinations have a separate frozen-combiner
+early-season evaluator. It retains the first 10%, 20%, ..., 100% of each
+sensor's chronological acquisitions independently, reruns the two frozen base
+models, and applies the H03-selected scalar alphas and logistic-stacker
+coefficients unchanged on H04:
+
+```powershell
+python stretch_goal\early_season_fusion.py `
+  --s2-model .\checkpoints\lstm_proven_final_refit.pt `
+  --s1-model .\checkpoints\s1_temporal_final_refit_30ep.pt `
+  --s2-data-root .\data --s1-data-root .\data\s1_dataset `
+  --macro-alpha-config .\results\sentinel-1-fusion\04-final-lstm-s1-fusion\alpha-macro\alpha_sweep.json `
+  --accuracy-alpha-config .\results\sentinel-1-fusion\04-final-lstm-s1-fusion\alpha-accuracy\alpha_sweep.json `
+  --stacker-config .\results\sentinel-1-fusion\04-final-lstm-s1-fusion\logistic-stacking\stacking_search.json `
+  --output-dir .\results\sentinel-1-fusion\05-final-early-season --device cuda
+```
+
+This is an inference-only deployment diagnostic. It does not select a new
+weight at each H04 fraction and does not use H04 to tune the fusion.
+
 ## Reliability checks
 
 Run the evaluation reliability tests with:
 
 ```powershell
-python -m unittest tests\test_evaluation.py -v
+python -m pytest -q
 ```
 
 The checks cover padding-aware Random Forest features, valid prefix lengths,

@@ -46,9 +46,32 @@ def load_pair(s2_path: str, s1_path: str, label: str):
     s2 = np.load(s2_path, allow_pickle=False)
     s1 = np.load(s1_path, allow_pickle=False)
 
+    required = {"ids", "y_true", "probs", "class_names"}
+    for sensor, dump in (("S2", s2), ("S1", s1)):
+        missing = required.difference(dump.files)
+        if missing:
+            raise ValueError(f"[{label}] {sensor} dump is missing {sorted(missing)}")
+        if len(np.unique(dump["ids"])) != len(dump["ids"]):
+            raise ValueError(f"[{label}] {sensor} dump contains duplicate parcel ids")
+        probs = dump["probs"]
+        if probs.ndim != 2 or probs.shape[0] != len(dump["ids"]):
+            raise ValueError(f"[{label}] {sensor} probability shape is invalid: {probs.shape}")
+        if not np.isfinite(probs).all() or (probs < 0).any():
+            raise ValueError(f"[{label}] {sensor} probabilities must be finite and non-negative")
+        if not np.allclose(probs.sum(axis=1), 1.0, atol=1e-4):
+            raise ValueError(f"[{label}] {sensor} probabilities do not sum to one")
+
+    if not np.array_equal(s2["class_names"], s1["class_names"]):
+        raise ValueError(f"[{label}] class order disagrees between the two dumps")
+
     common = np.intersect1d(s2["ids"], s1["ids"])
     if len(common) == 0:
         raise ValueError(f"[{label}] the two dumps share no parcel ids")
+    if len(common) != len(s2["ids"]) or len(common) != len(s1["ids"]):
+        raise ValueError(
+            f"[{label}] incomplete sensor coverage: S2={len(s2['ids']):,}, "
+            f"S1={len(s1['ids']):,}, common={len(common):,}"
+        )
 
     def take(dump):
         order = np.argsort(dump["ids"])
@@ -60,16 +83,17 @@ def load_pair(s2_path: str, s1_path: str, label: str):
     if not np.array_equal(y_s2, y_s1):
         raise ValueError(f"[{label}] labels disagree between the two dumps")
 
-    dropped = len(s2["ids"]) - len(common)
-    print(f"[{label}] {len(common):,} parcels matched"
-          + (f" ({dropped:,} in the S2 dump had no S1 counterpart)" if dropped else ""))
-    return p_s2, p_s1, y_s2, [str(c) for c in s2["class_names"]]
+    print(f"[{label}] {len(common):,} parcels matched with complete coverage")
+    return common, p_s2, p_s1, y_s2, [str(c) for c in s2["class_names"]]
 
 
 def sweep(p_s2, p_s1, y, step: float):
     """Score every alpha on a grid; return the table."""
+    if not 0.0 < step <= 1.0:
+        raise ValueError("alpha step must be in (0, 1]")
     rows = []
-    for alpha in np.arange(0.0, 1.0 + 1e-9, step):
+    alphas = np.unique(np.append(np.arange(0.0, 1.0, step), 1.0))
+    for alpha in alphas:
         pred = (alpha * p_s2 + (1.0 - alpha) * p_s1).argmax(axis=1)
         rows.append(
             {
@@ -96,10 +120,14 @@ def main() -> None:
     parser.add_argument("--alpha-step", type=float, default=0.02)
     parser.add_argument("--dev-region", default="frh03")
     parser.add_argument("--test-region", default="frh04")
+    parser.add_argument("--s2-component", default="sentinel_2_model")
+    parser.add_argument("--s1-component", default="sentinel_1_model")
     args = parser.parse_args()
 
     print("=== development (choosing alpha) ===")
-    dev_s2, dev_s1, dev_y, class_names = load_pair(args.s2_dev, args.s1_dev, "dev")
+    dev_ids, dev_s2, dev_s1, dev_y, class_names = load_pair(
+        args.s2_dev, args.s1_dev, "dev"
+    )
     table = sweep(dev_s2, dev_s1, dev_y, args.alpha_step)
 
     best = max(table, key=lambda r: r[args.select_metric])
@@ -119,7 +147,13 @@ def main() -> None:
               f"acc {best_acc['accuracy']:.4f}  macro-F1 {best_acc['macro_f1']:.4f})")
 
     print("\n=== held-out test (alpha frozen) ===")
-    test_s2, test_s1, test_y, _ = load_pair(args.s2_test, args.s1_test, "test")
+    test_ids, test_s2, test_s1, test_y, test_class_names = load_pair(
+        args.s2_test, args.s1_test, "test"
+    )
+    if class_names != test_class_names:
+        raise ValueError("development and test class orders disagree")
+    if np.intersect1d(dev_ids, test_ids).size:
+        raise ValueError("development and test probability dumps share parcel ids")
     blended = alpha * test_s2 + (1.0 - alpha) * test_s1
     y_pred = blended.argmax(axis=1)
 
@@ -128,11 +162,11 @@ def main() -> None:
         args.run_name,
         test_y,
         y_pred,
-        [str(i) for i in range(len(test_y))],
+        [str(parcel_id) for parcel_id in test_ids],
         class_names,
         {
             "model_type": "ensemble",
-            "components": ["s2_temporal_transformer", "s1_temporal_transformer"],
+            "components": [args.s2_component, args.s1_component],
             "blend": "p = alpha * p_s2 + (1 - alpha) * p_s1",
             "alpha": alpha,
             "alpha_selected_on": args.dev_region,
@@ -147,6 +181,14 @@ def main() -> None:
     )
 
     out_dir = Path(args.output_dir) / args.run_name
+    np.savez_compressed(
+        out_dir / "probabilities.npz",
+        ids=test_ids,
+        y_true=test_y,
+        probs=blended.astype(np.float32),
+        class_names=np.array(class_names),
+        alpha=np.float32(alpha),
+    )
     (out_dir / "alpha_sweep.json").write_text(
         json.dumps(
             {

@@ -62,12 +62,22 @@ class TemporalEncoder(nn.Module):
         mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if mask is None:
-            mask = _valid_mask(x)
+            mask = doy.ne(0)
         mask = mask.to(dtype=x.dtype)
 
         h = self.input_norm(x)
         h = self.input_proj(h) + self.date_enc(doy)
         h = self.emb_dropout(h)
+
+        # Never send fully padded rows through attention: masked softmax has no
+        # finite distribution for such rows and can create NaN gradients even
+        # if the eventual forward output is replaced with zero.
+        has_valid = mask.bool().any(dim=1)
+        output = h.new_zeros((h.size(0), h.size(-1)))
+        if not has_valid.any():
+            return output
+        h = h[has_valid]
+        mask = mask[has_valid]
 
         attn_mask = mask.unsqueeze(1).unsqueeze(2)  # [B, 1, 1, T] for Head
         for block in self.blocks:
@@ -77,9 +87,5 @@ class TemporalEncoder(nn.Module):
         weights = mask.unsqueeze(-1)
         pooled = (h * weights).sum(dim=1) / weights.sum(dim=1).clamp(min=1e-9)
 
-        # A sequence with no valid timesteps (e.g. an absent modality passed as
-        # all-padding to DualBranchCropClassifier) has undefined attention -
-        # softmax over a fully masked row is NaN. Such a sequence must pool to a
-        # zero vector so callers can treat it as "no contribution".
-        has_valid = mask.any(dim=1, keepdim=True)
-        return torch.where(has_valid, pooled, torch.zeros_like(pooled))
+        output[has_valid] = pooled
+        return output

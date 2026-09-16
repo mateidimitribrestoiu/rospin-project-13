@@ -1,0 +1,43 @@
+{
+  "model": "final-lstm-s1-stacking",
+  "evaluation": {
+    "region": "frh04",
+    "held_out": true,
+    "class_names": [
+      "barley",
+      "wheat",
+      "rapeseed",
+      "corn",
+      "sunflower",
+      "orchards",
+      "nuts",
+      "permanent meadows",
+      "temporary meadows"
+    ],
+    "sample_count": 122614
+  },
+  "model_metadata": {
+    "model_type": "logistic_stacking",
+    "components": [
+      "sentinel_2_lstm",
+      "sentinel_1_temporal_transformer"
+    ],
+    "features": "standardized_centered_log_probabilities",
+    "selected_C": 10.0,
+    "selection_metric": "accuracy",
+    "selection_region": "frh03",
+    "validation_fraction": 0.25,
+    "random_seed": 42
+  },
+  "metrics": {
+    "sample_count": 122614,
+    "accuracy": 0.8055116055262858,
+    "balanced_accuracy": 0.5754807456288391,
+    "macro_precision": 0.6536890626248066,
+    "macro_recall": 0.5754807456288391,
+    "macro_f1": 0.5791878810487578,
+    "weighted_precision": 0.803218681333754,
+    "weighted_recall": 0.8055116055262858,
+    "weighted_f1": 0.8017763802660827
+  }
+}

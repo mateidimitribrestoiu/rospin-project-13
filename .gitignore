@@ -48,3 +48,7 @@ models/rf_baseline.pkl
 Thumbs.db
 .idea/
 .vscode/
+# Auditable lightweight final-result tables are versioned explicitly.
+!results/sentinel-1-fusion/04-final-lstm-s1-fusion/**/*.csv
+!results/sentinel-1-fusion/05-final-early-season/*.csv
+!results/romania-dacia5-2021/*.csv
